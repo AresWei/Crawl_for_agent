@@ -254,7 +254,28 @@ async def x_search(context: JobContext, *, grok_fetch=request_grok, post_fetch=r
     revision = checkpoint["revision"] if checkpoint else 0
     state = dict(checkpoint["metadata"].get("state", {})) if checkpoint else {}
     started = time.monotonic()
-    records = []
+
+    def build_summary(status):
+        return {"status": status, "mode": "grok_x_search", "query": options["query"],
+                "tool": tool_config(options), "model": state["model"], "grok_response_id": state["response_id"],
+                "posts_cited": state["candidates"], "posts": [{**p, **state["fetched"].get(p["id"], {}),
+                    **({"failure": state["failures"][p["id"]]} if p["id"] in state["failures"] else {})} for p in state["posts"]],
+                "returned": len(state["fetched"]), "limit": options["limit"], "usage": state["usage"],
+                "post_text_retrieval": "x_public_oembed" if options["fetch_posts"] else "skipped",
+                "evidence_note": "Only post records carry source text; the Grok overview is not evidence.",
+                "coverage": {"scope": "grok_selected_posts", "full_x_coverage": False, "replies_included": False},
+                "requests": budget_for(context).requests, "elapsed_seconds": round(time.monotonic() - started, 3)}
+
+    async def save(records, *, exhausted=False, status="partial"):
+        # Every commit carries the full state, so a pause, interruption or time limit at any
+        # point keeps the billed search and each post already read.
+        nonlocal revision
+        summary = build_summary(status)
+        result = await context.commit_page(STREAM, records, next_cursor=None, exhausted=exhausted,
+                                           expected_revision=revision, metadata={"summary": summary, "state": state})
+        revision = result["revision"]
+        return summary
+
     if "posts" not in state:
         await context.check_control()
         try:
@@ -270,7 +291,7 @@ async def x_search(context: JobContext, *, grok_fetch=request_grok, post_fetch=r
             return summary
         state = {"posts": found["posts"][:options["limit"]], "candidates": len(found["posts"]), "usage": found["usage"],
                  "model": found["model"], "response_id": found["response_id"], "fetched": {}, "failures": {}}
-        records.append(_summary_record(options["query"], found, options))
+        await save([_summary_record(options["query"], found, options)])
     pending = [p for p in state["posts"] if p["id"] not in state["fetched"]
                and state["failures"].get(p["id"]) != "post_unavailable"] if options["fetch_posts"] else []
     for ref in pending:
@@ -283,20 +304,9 @@ async def x_search(context: JobContext, *, grok_fetch=request_grok, post_fetch=r
                 break
             continue
         record = _post_record(options["query"], ref, post)
-        records.append(record)
         state["fetched"][ref["id"]] = {"url": record.url, "reference": f"record:{record.key}@{record.content_hash}"}
         state["failures"].pop(ref["id"], None)
+        await save([record])
     retryable = {k: v for k, v in state["failures"].items() if v != "post_unavailable"}
     done = not options["fetch_posts"] or not retryable
-    summary = {"status": "complete" if done else "partial", "mode": "grok_x_search", "query": options["query"],
-               "tool": tool_config(options), "model": state["model"], "grok_response_id": state["response_id"],
-               "posts_cited": state["candidates"], "posts": [{**p, **state["fetched"].get(p["id"], {}),
-                   **({"failure": state["failures"][p["id"]]} if p["id"] in state["failures"] else {})} for p in state["posts"]],
-               "returned": len(state["fetched"]), "limit": options["limit"], "usage": state["usage"],
-               "post_text_retrieval": "x_public_oembed" if options["fetch_posts"] else "skipped",
-               "evidence_note": "Only post records carry source text; the Grok overview is not evidence.",
-               "coverage": {"scope": "grok_selected_posts", "full_x_coverage": False, "replies_included": False},
-               "requests": budget_for(context).requests, "elapsed_seconds": round(time.monotonic() - started, 3)}
-    await context.commit_page(STREAM, records, next_cursor=None, exhausted=done, expected_revision=revision,
-                              metadata={"summary": summary, "state": state})
-    return summary
+    return await save([], exhausted=done, status="complete" if done else "partial")

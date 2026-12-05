@@ -87,7 +87,7 @@ def brief(state: dict, record_text_chars: int = 600) -> dict:
         payload = item.get("payload", {})
         if payload.get("source_usable") is False:
             continue
-        text = next((payload[k] for k in ("text", "markdown", "content", "snippet") if isinstance(payload.get(k), str)), "")
+        text = next((payload[k] for k in ("text", "markdown", "content", "desc", "description", "snippet") if isinstance(payload.get(k), str)), "")
         records.append({"source": item.get("source"), "kind": item.get("kind"), "url": payload.get("url") or item.get("url"),
                         "title": payload.get("title"), "excerpt": text[:record_text_chars],
                         "reference": f"record:{item.get('record_key')}@{item.get('content_hash')}"})

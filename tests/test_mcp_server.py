@@ -51,6 +51,12 @@ async def test_wait_returns_running_job_with_a_follow_up_note(tmp_path):
     assert result["status"] == "running" and "job_status" in result["note"]
 
 
+def test_brief_reads_platform_description_fields():
+    state = {"job": {"id": "j", "kind": "platform.collect", "status": "complete"}, "records": [
+        {"source": "xhs", "kind": "note", "payload": {"title": "t", "desc": "笔记正文"}}]}
+    assert ms.brief(state)["records"][0]["excerpt"] == "笔记正文"
+
+
 def test_remote_service_url_is_refused(tmp_path):
     with pytest.raises(RuntimeError, match="loopback"):
         ms.LocalService(home(tmp_path), base_url="https://example.com")

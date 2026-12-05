@@ -160,6 +160,34 @@ async def test_job_saves_post_text_as_evidence_and_resume_does_not_rebill(tmp_pa
     assert all(p["coverage"]["source_page_fetched"] for p in posts)
 
 
+async def test_pause_during_post_retrieval_keeps_search_and_read_posts(tmp_path):
+    from research_crawler.core.jobs import JobControl
+    calls = {"grok": 0, "pause": True}
+
+    async def grok(context, options):
+        calls["grok"] += 1
+        return {**xs.parse_response(RESPONSE), "model": "grok-4.7", "profile_revision": "r"}
+
+    async def post(context, ref):
+        if ref["id"] == "222" and calls.pop("pause", False):
+            raise JobControl("pause")
+        return xs.parse_oembed(oembed({"111": "xai", "222": "dev_c", "333": "dev_b"}[ref["id"]], f"post {ref['id']}"))
+
+    async def handler(context):
+        return await xs.x_search(context, grok_fetch=grok, post_fetch=post)
+
+    store, runner = runtime(tmp_path, handler)
+    job = store.create_job("x.search", {"query": "q", "xai_profile": "grok"})
+    assert (await runner.run(job["id"]))["status"] == "paused"
+    saved = {r["source"] for r in store.observations(job["id"])}
+    assert saved == {"grok", "x"}, "the overview and the post read before the pause must be committed"
+
+    store.transition(job["id"], "pending")
+    result = await runner.run(job["id"])
+    assert result["status"] == "complete" and result["summary"]["returned"] == 3
+    assert calls["grok"] == 1
+
+
 async def test_grok_failure_is_reported_without_post_requests(tmp_path):
     async def grok(context, options):
         raise xs.XSearchError("grok_http_429")

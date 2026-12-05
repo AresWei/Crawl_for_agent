@@ -20,7 +20,7 @@ Grok can search X posts, users and threads, which ordinary web search cannot do.
 | Each cited post | `x / post` with the post's public text, author, URL and an HTML hash | Yes |
 | A post that is deleted, protected or unreachable | A `failure` entry in the job summary | No |
 
-Post text comes from X's public oEmbed endpoint (`publish.twitter.com/oembed`). No X login or scraping is involved. Replies, quoted posts and media are not collected.
+Post text comes from X's public oEmbed endpoint (`publish.x.com/oembed`). No X login or scraping is involved. Replies, quoted posts and media are not collected.
 
 ## Set up
 
@@ -111,6 +111,7 @@ Tools return the job summary and short excerpts with `record:` references. Full 
 
 - `x.search`, the MCP server and the plugin layout are covered by local tests with simulated xAI and oEmbed responses (`tests/test_x_search.py`, `tests/test_mcp_server.py`, `tests/test_grok_plugin.py`).
 - An end-to-end run (local service → MCP stdio → `x.search` → simulated xAI endpoint) passed on Linux.
+- Post-text retrieval was checked against the live oEmbed endpoint on 2026-12-05; the recorded response is a test fixture.
 - A call to the real xAI API and plugin installation in the Grok Build CLI have **not** yet been validated. The xAI request format follows the [X Search](https://docs.x.ai/developers/tools/x-search) and [citations](https://docs.x.ai/developers/tools/citations) documentation; the plugin layout follows Grok Build's manifest rules.
 
 ---
@@ -157,4 +158,4 @@ grok plugin install crawl-for-agent --trust
 
 ### 验证范围
 
-`x.search`、MCP 服务和插件结构已通过本地模拟测试；Linux 上已跑通"本机服务 → MCP → `x.search` → 模拟 xAI 接口"的完整流程。**真实 xAI API 调用和 Grok Build CLI 中的插件安装尚未验证。**
+`x.search`、MCP 服务和插件结构已通过本地模拟测试；Linux 上已跑通"本机服务 → MCP → `x.search` → 模拟 xAI 接口"的完整流程。帖子原文读取已于 2026-12-05 对真实 oEmbed 接口验证。**真实 xAI API 调用和 Grok Build CLI 中的插件安装尚未验证。**

@@ -27,7 +27,7 @@ from ..core.records import Record
 from ..core.sessions import budget_for, controlled, open_http
 
 STREAM = "x_search"
-OEMBED = "https://publish.twitter.com/oembed"
+OEMBED = "https://publish.x.com/oembed"
 HANDLE = re.compile(r"[A-Za-z0-9_]{1,15}")
 STATUS_URL = re.compile(r"^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{1,15}|i(?:/web)?)/status(?:es)?/(\d{1,25})", re.I)
 USAGE_KEYS = {"input_tokens", "output_tokens", "total_tokens", "prompt_tokens", "completion_tokens"}

@@ -1,5 +1,6 @@
 """Grok X Search: MockTransport and injected fetchers only; no billed requests."""
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -211,3 +212,34 @@ def test_xai_profiles_are_supported_and_listed_without_key(tmp_path):
                                              model="grok-4.7", api_key=KEY)
     assert saved["provider"] == "xai" and saved["base_url"] == "https://api.x.ai/v1"
     assert KEY not in json.dumps(ModelProfileStore(tmp_path).list())
+
+
+def test_parse_oembed_reads_a_recorded_live_response():
+    # Recorded from publish.x.com on 2026-12-05.
+    data = json.loads((Path(__file__).parent / "fixtures" / "x_oembed_real.json").read_text(encoding="utf-8"))
+    post = xs.parse_oembed(data)
+    assert post["text"].startswith("Entering Twitter HQ") and "pic.twitter.com/D68z4K2wq7" in post["text"]
+    assert post["author_handle"] == "elonmusk" and post["posted_label"] == "October 26, 2022"
+
+
+async def test_post_text_is_requested_from_the_current_oembed_host(tmp_path):
+    seen = []
+
+    def handler(request):
+        seen.append(request.url)
+        return httpx.Response(200, json=oembed("xai", "hello"))
+
+    class Ctx:
+        params = {}
+    import research_crawler.search.x_search as module
+    original = module.open_http
+
+    async def fake_open_http(context, **kwargs):
+        return httpx.AsyncClient(transport=httpx.MockTransport(handler), follow_redirects=False)
+    module.open_http = fake_open_http
+    try:
+        post = await xs.request_oembed(Ctx(), {"id": "1", "handle": "xai", "url": "https://x.com/xai/status/1"})
+    finally:
+        module.open_http = original
+    assert seen[0].host == "publish.x.com" and seen[0].params["url"] == "https://x.com/xai/status/1"
+    assert post["text"].startswith("hello")

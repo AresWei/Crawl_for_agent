@@ -15,6 +15,7 @@ Crawl_for_agent 为用户提供持久化的采集与研究工作空间。用户�
 | Connection / 方式 | Setup / 配置 | Best fit / 适用场景 |
 |---|---|---|
 | Skill | Copy [the template](../skill/research-crawler/SKILL.md) into the host's supported skill location and provide the clone root / 复制模板到智能体工具支持的技能目录，并指定项目位置 | Conversational collection and research / 对话式采集研究 |
+| MCP server | `pip install -e ".[mcp]"`, then add `research-crawler-mcp` to the host, or install the [Grok Build plugin](GROK.md#grok-build-plugin) / 安装后在智能体工具中添加 `research-crawler-mcp`，或安装 Grok Build 插件 | Grok Build, Claude Code, Codex and other MCP hosts / 支持 MCP 的智能体工具 |
 | CLI | Allow the host to invoke the configured project entrypoint / 允许智能体工具调用已配置的项目入口 | Explicit jobs, local scripts and inspection / 明确任务、本机脚本与结果检查 |
 | Local HTTP API | Start the local service and configure a private authenticated client / 启动本机服务，配置私密鉴权客户端 | Custom tools and local integrations / 自定义工具与本地集成 |
 

@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "crawl-for-agent": {
+      "command": "research-crawler-mcp"
+    }
+  }
+}

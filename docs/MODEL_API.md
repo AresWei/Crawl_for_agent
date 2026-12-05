@@ -2,7 +2,7 @@
 
 [Agent integration](AGENT_INTEGRATION.md) · [Usage](USAGE.md)
 
-Users can connect an **OpenAI-compatible Chat Completions API** or **Anthropic Messages API** to the application's research and saved-material answer tasks. The default remains the existing Codex account. API access is a separate user choice with the selected provider's own billing.
+Users can connect an **OpenAI-compatible Chat Completions API**, **Anthropic Messages API** or **xAI (Grok)** to the application's research and saved-material answer tasks. The default remains the existing Codex account. API access is a separate user choice with the selected provider's own billing.
 
 用户可以为程序的搜索研究和已存资料回答接入 **OpenAI 兼容 Chat Completions API** 或 **Anthropic Messages API**。默认仍使用已有 Codex 账号；API 是用户单独选择的方式，按所选服务的规则计费。
 
@@ -62,9 +62,9 @@ All requests use the existing local `X-Research-Token` authentication described 
 | `PUT /api/model-profiles/{name}` | Save `provider`, `base_url`, `model`, `api_key` in a private request body / 通过私密请求体保存配置 |
 | `DELETE /api/model-profiles/{name}` | Delete the selected local profile / 删除选定的本机配置 |
 
-`provider` is `openai` or `anthropic`. Configuration responses never return the key. Windows stores profiles under `state/model-api` using the current Windows account's DPAPI protection; other systems use owner-only file permissions. Keep this private state out of source control and backups intended for publication. Replacing a profile changes its cache identity; active tasks use their already loaded configuration snapshot.
+`provider` is `openai`, `anthropic` or `xai`. An `xai` profile answers through xAI's OpenAI-compatible endpoint and is also the profile that [`x.search`](GROK.md) uses. Configuration responses never return the key. Windows stores profiles under `state/model-api` using the current Windows account's DPAPI protection; other systems use owner-only file permissions. Keep this private state out of source control and backups intended for publication. Replacing a profile changes its cache identity; active tasks use their already loaded configuration snapshot.
 
-`provider` 为 `openai` 或 `anthropic`，配置响应不返回密钥。Windows 在 `state/model-api` 使用当前 Windows 账号的 DPAPI 保护；其他系统使用仅文件所有者可读写的权限。私密配置不进入源码仓库或公开备份。更新配置会改变回答缓存身份；运行中的任务继续使用已加载的配置快照。
+`provider` 为 `openai`、`anthropic` 或 `xai`（`xai` 配置同时供 [`x.search`](GROK.md) 使用），配置响应不返回密钥。Windows 在 `state/model-api` 使用当前 Windows 账号的 DPAPI 保护；其他系统使用仅文件所有者可读写的权限。私密配置不进入源码仓库或公开备份。更新配置会改变回答缓存身份；运行中的任务继续使用已加载的配置快照。
 
 Protocol and failure handling are checked with local simulated endpoints. Using a real provider still requires the user's own endpoint, model, and credentials; provider acceptance and billing are not inferred from local checks.
 

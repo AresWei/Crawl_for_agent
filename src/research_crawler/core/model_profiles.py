@@ -49,6 +49,11 @@ def installed_profile(root,model_id):
     return {**item,'path':str(weights.resolve())}
 
 
+# xai: Grok's OpenAI-compatible Chat Completions for answers, plus the Responses API for x.search.
+PROVIDERS={'openai','anthropic','xai'}
+DEFAULT_BASE_URLS={'openai':'https://api.openai.com/v1','anthropic':'https://api.anthropic.com/v1','xai':'https://api.x.ai/v1'}
+
+
 def validate_api_url(value):
     """An explicit endpoint, never URL credentials or environment routing."""
     import ipaddress
@@ -89,7 +94,7 @@ class ModelProfileStore:
         import uuid
         from .accounts import write_private
         path=self._path(name)
-        if provider not in {'openai','anthropic'}:raise ValueError('Unsupported model API provider')
+        if provider not in PROVIDERS:raise ValueError('Unsupported model API provider')
         base_url=validate_api_url(base_url)
         if not isinstance(model,str) or not model.strip() or len(model)>200 or any(ord(c)<32 for c in model):
             raise ValueError('Invalid model API model identifier')
@@ -103,7 +108,7 @@ class ModelProfileStore:
     def load(self,name):
         from .accounts import read_private
         value=read_private(self._path(name))
-        if value.get('name')!=name or value.get('provider') not in {'openai','anthropic'}:
+        if value.get('name')!=name or value.get('provider') not in PROVIDERS:
             raise ValueError('Invalid model API profile')
         validate_api_url(value['base_url'])
         return value

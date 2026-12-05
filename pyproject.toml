@@ -18,9 +18,11 @@ dependencies = [
 test = ["pytest>=8", "pytest-asyncio>=0.24", "PyYAML>=6"]
 databases = ["sqlalchemy[asyncio]>=2,<3", "asyncmy>=0.2,<1", "asyncpg>=0.29,<1", "motor>=3.6,<4"]
 browser = ["patchright==1.64.4"]
+mcp = ["mcp>=1.9,<2"]
 
 [project.scripts]
 research-crawler = "research_crawler.cli:main"
+research-crawler-mcp = "research_crawler.mcp_server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

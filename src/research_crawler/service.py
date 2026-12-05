@@ -63,7 +63,7 @@ async def codex_model_health(root):
 def build_runner(store: Store, paths: AppPaths) -> tuple[JobRunner, dict]:
     runner = JobRunner(store, paths)
     modules = {}
-    for name in ("web", "platforms", "search", "analysis", "accounts", "discovery", "media", "media_analysis", "comment_reports", "wordcloud", "exports", "seeding", "platform_discovery", "vision", "creation", "cache_transfer"):
+    for name in ("web", "platforms", "search", "analysis", "accounts", "discovery", "media", "media_analysis", "comment_reports", "wordcloud", "exports", "seeding", "platform_discovery", "vision", "creation", "cache_transfer", "grok"):
         module_name = f"research_crawler.adapters.{name}"
         if importlib.util.find_spec(module_name) is None:
             modules[name] = {"status": "not_implemented"}

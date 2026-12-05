@@ -6,9 +6,10 @@
   const form=node('form'),fields=node('div',undefined,'field-row');
   function field(parent,label,element){const wrap=node('label',label);wrap.append(element);parent.append(wrap);return element;}
   const name=field(fields,'配置名称',node('input'));name.id='model-api-name';name.required=true;name.pattern='[A-Za-z0-9][A-Za-z0-9_.\\-]{0,99}';
-  const provider=field(fields,'提供方',node('select'));provider.id='model-api-provider';provider.add(new Option('OpenAI 兼容','openai'));provider.add(new Option('Anthropic','anthropic'));
+  const provider=field(fields,'提供方',node('select'));provider.id='model-api-provider';provider.add(new Option('OpenAI 兼容','openai'));provider.add(new Option('Anthropic','anthropic'));provider.add(new Option('xAI Grok（也用于 X 搜索）','xai'));
   const endpoint=field(fields,'服务地址',node('input'));endpoint.id='model-api-base-url';endpoint.type='url';endpoint.required=true;endpoint.placeholder='https://api.example.com/v1';
   const model=field(fields,'模型名称',node('input'));model.id='model-api-model';model.required=true;
+  provider.addEventListener('change',()=>{if(provider.value==='xai'){if(!endpoint.value)endpoint.value='https://api.x.ai/v1';if(!model.value)model.value='grok-4.7';}});
   const key=field(fields,'API 密钥',node('input'));key.id='model-api-key';key.type='password';key.autocomplete='new-password';key.required=true;
   const save=node('button','保存配置');save.type='submit';form.append(fields,save);
   const status=node('p','','account-help');status.id='model-api-status';status.setAttribute('role','status');

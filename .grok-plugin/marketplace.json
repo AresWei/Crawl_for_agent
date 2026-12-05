@@ -1,0 +1,17 @@
+{
+  "name": "crawl-for-agent",
+  "description": "Crawl_for_agent plugins for Grok Build and Claude Code",
+  "owner": {"name": "AresWei"},
+  "plugins": [
+    {
+      "name": "crawl-for-agent",
+      "version": "0.1.0",
+      "description": "Evidence-backed research across X (Grok X Search), the open web and Chinese platforms.",
+      "category": "research",
+      "author": {"name": "AresWei"},
+      "source": "./integrations/grok-build",
+      "homepage": "https://github.com/AresWei/Crawl_for_agent",
+      "keywords": ["research", "x-search", "grok", "citations"]
+    }
+  ]
+}

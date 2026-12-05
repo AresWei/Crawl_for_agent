@@ -15,7 +15,7 @@ from ..search import LocalSearch
 from ..intelligence.text_client import text_client
 
 CAPABILITIES = {"implemented": ["local_model_cited_answer", "local_query_rewrite", "codex_account_cited_answer", "api_profile_cited_answer"],
-                "providers": ["local-llama.cpp", "codex_chatgpt", "openai", "anthropic"], "default_backend": "codex",
+                "providers": ["local-llama.cpp", "codex_chatgpt", "openai", "anthropic", "xai"], "default_backend": "codex",
                 "legacy_missing_backend": "local",
                 "answer_backend": {"local": "experimental local model", "codex": "existing ChatGPT login; network and account quota required",
                                    "api": "explicit configured API profile; provider billing applies"},

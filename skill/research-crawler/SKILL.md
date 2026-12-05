@@ -53,6 +53,7 @@ Replace the capability name and parameters together. Confirm the handler exists 
 | Task | Capability |
 |---|---|
 | Public search and bounded source collection | `web.search` |
+| X posts found by Grok X Search, saved with their public text (needs a saved `xai` profile; billed) | `x.search` |
 | Search stored text | `search.local` |
 | Standalone source-grounded research answer | `research.answer` |
 | Answers over already stored material | `answer.model` |

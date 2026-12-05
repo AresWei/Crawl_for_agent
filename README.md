@@ -2,7 +2,7 @@
 
 **From the open web to answers you can trace.**
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [Get started](docs/GETTING_STARTED.md) · [Architecture](docs/ARCHITECTURE.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [Get started](docs/GETTING_STARTED.md) · [Architecture](docs/ARCHITECTURE.md) · [Grok](docs/GROK.md)
 
 ![Crawl_for_agent](docs/assets/hero.png)
 
@@ -16,12 +16,26 @@ One task system connects web pages, platform content, search, and analysis. Run 
 |---|---|
 | Web collection | Capture HTML and Markdown through HTTP or a browser, extract structured fields, explore sites within a budget, and save screenshots |
 | Platform research | Work with adapters for Xiaohongshu, Douyin, Kuaishou, Bilibili, Weibo, Tieba, and Zhihu, with platform-specific search, detail, creator, and comment operations |
+| X via Grok | Find posts with Grok's X Search, filter by handle and date, and save each post's public text as citable evidence; Grok's own summary is kept apart and never used as evidence |
 | Search and answers | Discover sources online, search collected material, optionally retrieve across languages, and answer with quotations linked to saved evidence |
 | Sessions and signing | Select saved accounts, log in normally or import a selected site's session, pair accounts with supplied proxies, and choose supported local or service signing |
 | Media and analysis | Download media, use optional OCR, transcription and vision, and analyze collected comments |
 | Research output | Keep versioned records, resume tasks, build reports, and export to files or configured databases |
 
 ![Platform research](docs/assets/platform-research.png)
+
+## Works with Grok
+
+Grok's X Search covers what web search cannot: posts, users and threads on X. `x.search` uses it to find posts, then saves the posts' own text, so the X discussion sits in the same evidence library as web pages and Xiaohongshu, Douyin or Weibo posts. An xAI profile can also write the cited answers, and a Grok Build plugin (MCP server, research skill, `/pulse` command) brings all of it into the Grok Build CLI. The same MCP server works in Claude Code and Codex.
+
+![X, the web and Chinese platforms, in one evidence trail](docs/assets/grok-x-research.png)
+
+```bash
+grok plugin marketplace add https://github.com/AresWei/Crawl_for_agent
+grok plugin install crawl-for-agent --trust
+```
+
+Setup, costs and validation status: [Grok integration](docs/GROK.md).
 
 ## A connected research workflow
 
@@ -35,13 +49,13 @@ Tasks share budgets, checkpoints, and resource management. If a source is unavai
 
 ## Built for Agent Harnesses
 
-Connect an agent through the [Skill template](skill/research-crawler/SKILL.md), CLI commands, or the local HTTP API. The agent coordinates the research; Crawl_for_agent collects, stores, and returns the evidence. **Codex has live samples in the configured Windows environment. Claude Code and other agent harnesses are integration options through these interfaces; their end-to-end setup has not been validated.**
+Connect an agent through the [Skill template](skill/research-crawler/SKILL.md), the [MCP server](docs/GROK.md#grok-build-plugin), CLI commands, or the local HTTP API. The agent coordinates the research; Crawl_for_agent collects, stores, and returns the evidence. **Codex has live samples in the configured Windows environment. Claude Code and other agent harnesses are integration options through these interfaces; their end-to-end setup has not been validated.**
 
 ![Agent harness integration](docs/assets/agent-harness.png)
 
 Users choose how to run research answers. In an agent conversation, model access follows the user's configuration in that tool. The application's `codex` backend uses Codex CLI with a ChatGPT-account login and its available allowance. Its `api` backend uses a separately configured API key and endpoint, with usage governed by that provider; it does not use a ChatGPT or Claude subscription login. There is no built-in Claude subscription backend.
 
-New `research.answer` and `answer.model` tasks default to Codex. Users must explicitly select a saved profile for API calls; there is no automatic switch. The OpenAI-compatible and Anthropic API implementations have passed local simulated checks; real-provider calls have not been validated. See [Agent integration](docs/AGENT_INTEGRATION.md) and the [Model API guide](docs/MODEL_API.md).
+New `research.answer` and `answer.model` tasks default to Codex. Users must explicitly select a saved profile for API calls; there is no automatic switch. The OpenAI-compatible, Anthropic and xAI API implementations have passed local simulated checks; real-provider calls have not been validated. See [Agent integration](docs/AGENT_INTEGRATION.md) and the [Model API guide](docs/MODEL_API.md).
 
 ## Ask naturally
 

@@ -5,7 +5,8 @@ A thin client of the local Crawl_for_agent service: it submits jobs to
 credentials of its own; the local API token is read from the configured clone and
 never returned to the host. Start the service first (``scripts/start-research.ps1``).
 
-Run: ``research-crawler-mcp`` (stdio). Configure the clone with RESEARCH_CRAWLER_HOME.
+Run: ``research-crawler-mcp`` (stdio). With the editable install (``pip install -e ".[mcp]"``) the
+clone is found automatically; set RESEARCH_CRAWLER_HOME to point at a different one.
 """
 from __future__ import annotations
 
@@ -20,11 +21,17 @@ TERMINAL = {"complete", "partial", "auth_required", "failed", "paused", "cancell
 DEFAULT_URL = "http://127.0.0.1:8946"
 
 
+def default_home() -> Path | None:
+    """The clone this package was installed from in editable mode, if any."""
+    root = Path(__file__).resolve().parents[2]
+    return root if (root / "pyproject.toml").is_file() and (root / "src" / "research_crawler").is_dir() else None
+
+
 class LocalService:
     def __init__(self, home: str | Path | None = None, base_url: str | None = None, *, transport=None):
-        root = home or os.environ.get("RESEARCH_CRAWLER_HOME")
+        root = home or os.environ.get("RESEARCH_CRAWLER_HOME") or default_home()
         if not root:
-            raise RuntimeError("Set RESEARCH_CRAWLER_HOME to the Crawl_for_agent clone")
+            raise RuntimeError("Install with pip install -e \".[mcp]\" from the clone, or set RESEARCH_CRAWLER_HOME to it")
         self.root = Path(root).expanduser().resolve()
         self.base_url = (base_url or os.environ.get("RESEARCH_CRAWLER_URL") or DEFAULT_URL).rstrip("/")
         host = httpx.URL(self.base_url).host

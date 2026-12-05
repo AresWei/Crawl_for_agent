@@ -1,5 +1,6 @@
 """MCP server: talks only to the loopback service, never exposes the local token."""
 import json
+from pathlib import Path
 
 import httpx
 import pytest
@@ -76,3 +77,10 @@ async def test_server_exposes_research_tools(tmp_path):
     submitted = calls[0][3]
     assert submitted == {"kind": "x.search", "params": {"query": "grok build", "xai_profile": "grok", "limit": 8,
                                                         "from_date": "2026-11-01"}}
+
+
+def test_editable_install_finds_the_clone_without_env(monkeypatch):
+    monkeypatch.delenv("RESEARCH_CRAWLER_HOME", raising=False)
+    root = Path(ms.__file__).resolve().parents[2]
+    assert ms.LocalService().root == root
+    assert (root / "pyproject.toml").is_file()

@@ -29,7 +29,7 @@ Post text comes from X's public oEmbed endpoint (`publish.twitter.com/oembed`). 
    ```powershell
    pip install -e ".[mcp]"
    ```
-   This adds the `research-crawler-mcp` command. Set `RESEARCH_CRAWLER_HOME` to the clone root.
+   This adds the `research-crawler-mcp` command, which finds the clone on its own. Set `RESEARCH_CRAWLER_HOME` only to point it at a different clone.
 3. **Start the local service** with `scripts/start-research.ps1`. The MCP server is a thin client of this service.
 4. **If your network cannot reach `api.x.ai` or `x.com` directly**, save a proxy in the service and pass its name as `proxy_id`. The same proxy is used for the Grok call and for reading posts.
 
@@ -138,7 +138,7 @@ Grok 能搜索 X 的帖子、用户和讨论串，这是普通网页搜索做不
 ### 配置
 
 1. **保存 xAI 配置**：在工作台打开 **模型 API 配置**，提供方选 **xAI Grok**，会自动填好服务地址和默认模型，再填入 [console.x.ai](https://console.x.ai) 的密钥。密钥只存在本机私密配置里，不会出现在任务、日志或 MCP 返回结果中。
-2. **安装 MCP 服务**：在项目的 Python 环境里运行 `pip install -e ".[mcp]"`，会得到 `research-crawler-mcp` 命令。把 `RESEARCH_CRAWLER_HOME` 设为项目目录。
+2. **安装 MCP 服务**：在项目的 Python 环境里运行 `pip install -e ".[mcp]"`，会得到 `research-crawler-mcp` 命令，它会自动找到项目目录。只有要指向别的目录时才需要设置 `RESEARCH_CRAWLER_HOME`。
 3. **启动本机服务**：运行 `scripts/start-research.ps1`。MCP 服务只是它的轻量客户端。
 4. **网络无法直连 `api.x.ai` 或 `x.com` 时**：在服务里保存代理，并通过 `proxy_id` 传入名称。Grok 调用和帖子读取会使用同一个代理。
 

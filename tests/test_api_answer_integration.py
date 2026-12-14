@@ -10,7 +10,7 @@ from research_crawler.core.jobs import BudgetExceeded, JobContext
 from research_crawler.core.records import Record
 from research_crawler.core.paths import AppPaths
 from research_crawler.core.store import Store
-from research_crawler.intelligence.local_model import LocalModelUnavailable
+from research_crawler.intelligence.model_types import LocalModelUnavailable
 from test_model_answers import runtime as stored_runtime
 from test_remote_search import Model, SourceSession, runtime
 

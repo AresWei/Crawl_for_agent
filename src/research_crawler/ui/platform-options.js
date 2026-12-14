@@ -16,7 +16,7 @@
     const row=node('div',undefined,'field-row'),account=field(row,'账号',node('select')),proxy=field(row,'固定代理',node('select'));
     account.required=true;proxy.required=true;
     account.add(new Option('选择已登录账号',''));proxy.add(new Option('选择代理',''));
-    for(const a of savedAccounts.filter(a=>a.platform===platform.value&&a.cookie_count>0&&a.status!=='revoked'))account.add(new Option(a.account,a.account));
+    for(const a of savedAccounts.filter(a=>a.platform===platform.value&&a.collection_allowed))account.add(new Option(a.account,a.account));
     for(const p of proxies)proxy.add(new Option(p.name,p.name));
     account.value=member.account||'';proxy.value=member.proxy_id||'';
     const remove=node('button','移除');remove.type='button';remove.addEventListener('click',()=>row.remove());row.append(remove);rows.append(row);

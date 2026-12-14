@@ -7,10 +7,11 @@ import json
 import re
 import secrets
 import time
+from hashlib import sha256
 from urllib.parse import parse_qs, quote, urlencode, urlsplit
 
 from ..core.jobs import NeedsLogin
-from ..core.records import Record
+from ..core.records import Record, canonical_json, utcnow
 from ..core.sessions import open_http
 from . import xiaohongshu_media as media
 from .xiaohongshu_support import (Client, Page, PlatformError, UA, anonymous, keyword_batch, limits,
@@ -68,7 +69,27 @@ def search_id():
     return result
 
 
-def normalize_note(item, *, keyword="", international=False):
+def snapshot_note_fields(item):
+    """Keep selected, untouched content fields without saving the entire response."""
+    fields, omitted = {}, []
+    for name in ("note_id", "id", "type", "title", "desc", "time", "last_update_time"):
+        if name not in item:
+            continue
+        value = item[name]
+        if type(value) not in {str, int, bool, type(None)} or len(
+            canonical_json({**fields, name: value}).encode("utf-8")
+        ) > 262_144:
+            omitted.append(name)
+            continue
+        fields[name] = value
+    return {
+        "scope": "selected_pruned_platform_fields", "observed_at": utcnow(),
+        "sha256": sha256(canonical_json(fields).encode("utf-8")).hexdigest(),
+        "fields": fields, "omitted_requested_fields": omitted,
+    }
+
+
+def normalize_note(item, *, keyword="", international=False, capture_source_fields=False):
     identity = require_id(item.get("note_id") or item.get("id"), "xhs")
     user, interaction = item.get("user") or {}, item.get("interact_info") or {}
     host = "www.rednote.com" if international else "www.xiaohongshu.com"
@@ -86,17 +107,15 @@ def normalize_note(item, *, keyword="", international=False):
                           "video_candidates": media.extract_live_photo_video_urls(image)}
                         for index, image in enumerate(item.get("image_list") or [], 1) if image.get("live_photo")]}
     payload.update({key: interaction.get(key) for key in ("liked_count", "collected_count", "comment_count", "share_count")})
-    payload["media"] = []
-    if item.get("type") == "video":
-        if payload["cover_url"]: payload["media"].append({"url": payload["cover_url"], "kind": "image", "role": "cover"})
-        if videos: payload["media"].append({"url": videos[0], "kind": "video", "backup_urls": videos[1:]})
-    else:
-        payload["media"].extend({"url": media._image_url_of(image), "kind": "image", "index": index}
-            for index, image in enumerate(item.get("image_list") or [], 1) if media._image_url_of(image))
-        payload["media"].extend({"url": live["video_candidates"][0], "kind": "live_photo", "index": live["index"],
-            "image_url": live["image_url"], "backup_urls": live["video_candidates"][1:]} for live in payload["live_photos"] if live["video_candidates"])
+    payload["media"] = media.build_media_items(item)
+    payload["media_candidate_schema_version"] = 2
+    if capture_source_fields:
+        payload["source_field_snapshot"] = snapshot_note_fields(item)
+    coverage = {"author_masked": True, "media_downloaded": False, "detail_source": item.get("_detail_source", "feed")}
+    if payload["media"]:
+        coverage["media"] = media.media_coverage(payload["media"])
     return Record("xhs", "note", identity, url, payload, source_date=timestamp(item.get("time"), milliseconds=True),
-        source_date_field="time", coverage={"author_masked": True, "media_downloaded": False, "detail_source": item.get("_detail_source", "feed")})
+        source_date_field="time", coverage=coverage)
 
 
 def normalize_comment(note_id, item, *, parent=""):
@@ -175,6 +194,100 @@ class XiaohongshuClient(Client):
         return note
 
 
+def _reply_count(value):
+    if type(value) is int and value >= 0:
+        return value
+    if isinstance(value, str) and value.isdecimal():
+        try:
+            return int(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _reply_flag(value):
+    return bool(value) if type(value) in {bool, int} and value in (0, 1) else None
+
+
+async def collect_replies(context, client, note_id, token, item, record, budget):
+    """Reconcile one visible root's replies without certifying absent flags.
+
+    Existing page/record budgets and atomic stream checkpoints remain the owner.
+    The parent record and branch checkpoint carry the same coverage receipt.
+    """
+    name = f"xhs:replies:{note_id}:{record.native_id}"
+    expected = _reply_count(item.get("sub_comment_count"))
+    more = _reply_flag(item.get("sub_comment_has_more"))
+    embedded = item.get("sub_comments")
+    embedded = embedded if isinstance(embedded, list) else []
+    cp = await context.checkpoint(name)
+    metadata = (cp or {}).get("metadata", {})
+    actual = len(set(metadata.get("seen_ids", [])))
+    previous = metadata.get("reply_coverage", {})
+    # A completed branch is reusable when its count agrees and an end is known.
+    # Old checkpoints lacked the explicit receipt.
+    trusted_end = previous.get("complete") is True or more is False or expected == actual == 0
+    if cp and cp["exhausted"] and (not trusted_end or expected is not None and actual != expected
+                                    or more is True and actual == 0):
+        cp = await context.commit_page(name, [], next_cursor={"embedded": True}, exhausted=False,
+            expected_revision=cp["revision"], metadata={**metadata, "reason": "reply_coverage_recheck",
+                                                       "seen_cursors": []})
+    issues = []
+
+    async def fetch(cursor):
+        if cursor == {"embedded": True}:
+            # An explicit zero count with no contradictory content is usable
+            # evidence of no replies at this observation, even without a flag.
+            empty = expected == 0 and not embedded and more is not True
+            known_end = more is False and (expected is None or expected == len({str(v.get('id')) for v in embedded if isinstance(v, dict)}))
+            if empty or known_end:
+                return Page(embedded, None, False)
+            # Missing flags or a count mismatch are resolved through the same
+            # existing child-page endpoint, never by inventing exhaustion.
+            next_cursor = item.get("sub_comment_cursor")
+            return Page(embedded, next_cursor if isinstance(next_cursor, str) else "", True)
+        data = await client.api("/api/sns/web/v2/comment/sub/page", {"note_id": note_id,
+            "root_comment_id": record.native_id, "num": "10", "cursor": cursor,
+            "image_formats": "jpg,webp,avif", "top_comment_id": "", "xsec_token": token})
+        values = data.get("comments")
+        if not isinstance(values, list):
+            raise PlatformError("xhs", "invalid_reply_items")
+        flag = _reply_flag(data.get("has_more"))
+        next_cursor = data.get("cursor")
+        if flag is None:
+            issues.append("missing_reply_pagination_flag")
+            return Page(values, cursor, True)
+        if flag and (not isinstance(next_cursor, str) or not next_cursor):
+            issues.append("missing_reply_cursor")
+            return Page(values, cursor, True)
+        return Page(values, next_cursor, flag)
+
+    result = await stream(context, name, fetch,
+        lambda value: normalize_comment(note_id, value, parent=record.native_id),
+        initial={"embedded": True}, maximum=budget["max_replies"], page_limit=budget["max_pages"])
+    cp = await context.checkpoint(name)
+    metadata = (cp or {}).get("metadata", {})
+    actual = len(set(metadata.get("seen_ids", [])))
+    mismatch = result["complete"] and expected is not None and actual != expected
+    complete = result["complete"] and not mismatch and not issues
+    reason = issues[-1] if issues else "reply_count_mismatch" if mismatch else result["reason"]
+    # A count discrepancy at the end keeps this branch resumable from its first child page.
+    cursor = "" if mismatch else cp["cursor"] if cp else {"embedded": True}
+    coverage = {"schema_version": 1, "requested": True, "complete": complete,
+        "expected_count": expected, "actual_count": actual, "reason": reason,
+        "root_comment_id": record.native_id, "count_scope": "visible_root_count_and_unique_captured_replies",
+        "count_matches": None if expected is None else actual == expected,
+        "root_has_more": more, "cursor_available": bool(not complete and isinstance(cursor, str) and cursor)}
+    record.payload["reply_coverage"] = coverage
+    record.coverage["replies"] = coverage
+    if not cp or cp["exhausted"] != complete or cp["cursor"] != cursor or metadata.get("reply_coverage") != coverage:
+        await context.commit_page(name, [record], next_cursor=cursor, exhausted=complete,
+            expected_revision=cp["revision"] if cp else 0,
+            metadata={**metadata, "seen_cursors": [] if mismatch else metadata.get("seen_cursors", []),
+                      "reason": reason, "reply_coverage": coverage})
+    return {**result, "complete": complete, "reason": reason, "reply_coverage": coverage}
+
+
 async def comments(context, client, note_id, token, budget):
     if budget["max_comments"] == 0:
         return {"complete": True, "reason": "not_requested"}
@@ -183,19 +296,11 @@ async def comments(context, client, note_id, token, budget):
         return page(data, "comments")
     async def children(item, record):
         if not context.params.get("replies", context.params.get("include_replies", False)):
+            record.payload["reply_coverage"] = {"requested": False, "complete": None,
+                "expected_count": _reply_count(item.get("sub_comment_count")), "actual_count": 0,
+                "reason": "not_requested", "root_comment_id": record.native_id}
             return {"complete": True}
-        embedded, more = item.get("sub_comments") or [], bool(item.get("sub_comment_has_more"))
-        if not embedded and not more:
-            return {"complete": True}
-        async def fetch(cursor):
-            if cursor == {"embedded": True}:
-                return Page(embedded, item.get("sub_comment_cursor", ""), more)
-            data = await client.api("/api/sns/web/v2/comment/sub/page", {"note_id": note_id, "root_comment_id": record.native_id,
-                "num": "10", "cursor": cursor, "image_formats": "jpg,webp,avif", "top_comment_id": "", "xsec_token": token})
-            return page(data, "comments")
-        return await stream(context, f"xhs:replies:{note_id}:{record.native_id}", fetch,
-            lambda value: normalize_comment(note_id, value, parent=record.native_id), initial={"embedded": True},
-            maximum=budget["max_replies"], page_limit=budget["max_pages"])
+        return await collect_replies(context, client, note_id, token, item, record, budget)
     return await stream(context, f"xhs:comments:{note_id}", roots, lambda value: normalize_comment(note_id, value),
         maximum=budget["max_comments"], page_limit=budget["max_pages"], child=children)
 
@@ -215,7 +320,8 @@ async def collect(context, *, transport=None, interval=1.0):
     results = []
     async def normalize(item):
         info = {"id": require_id(item.get("note_id") or item.get("id"), "xhs"), "token": item.get("xsec_token", ""), "source": item.get("xsec_source") or "pc_search"}
-        return normalize_note(await client.detail(info), keyword=params.get("keyword", ""), international=international)
+        return normalize_note(await client.detail(info), keyword=params.get("keyword", ""), international=international,
+                              capture_source_fields=params.get("capture_source_fields") is True)
     async def child(item, record):
         return await comments(context, client, record.native_id, record.payload["xsec_token"], budget)
     if mode == "detail":

@@ -52,6 +52,8 @@ class CookieBridge:
         return {key: item[key] for key in ("id", "platform", "account", "site", "status", "expires_at")}
 
     def create(self, platform: str, account: str, site: str | None = None) -> dict:
+        from .collection_identity import reject_protected_account
+        reject_protected_account(account)
         if os.name != "nt":
             raise BridgeError("CookieBridge requires Windows DPAPI; plaintext fallback is disabled", 503)
         if platform not in SITES or (site is not None and site != SITES[platform]):
@@ -99,6 +101,8 @@ class CookieBridge:
     def accept(self, token: str, origin: str, payload: dict) -> dict:
         with self._lock:
             item = self._pairings[self.authorize(token, origin)["id"]]
+            from .collection_identity import reject_protected_account
+            reject_protected_account(item["account"])
             if not isinstance(payload, dict) or set(payload) != {"site", "cookies"} or payload["site"] != item["site"]:
                 raise BridgeError("Transfer does not match the selected site", 422)
             raw = payload["cookies"]

@@ -25,7 +25,7 @@ CAPABILITIES = {"handler": "export.remote", "backends": ["mysql", "postgresql", 
 
 
 def validate_params(params):
-    allowed = {"source_job_id", "target_name", "max_records", "max_bytes", "batch_size", "max_seconds"}
+    allowed = {"source_job_id", "source_records_revision", "target_name", "max_records", "max_bytes", "batch_size", "max_seconds"}
     if not isinstance(params, dict) or set(params) - allowed:
         raise ValueError("Remote export jobs accept a named private target, never connection credentials")
     for key in ("source_job_id", "target_name"):

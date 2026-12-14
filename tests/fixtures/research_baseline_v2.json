@@ -1,0 +1,665 @@
+[
+  {
+    "category": "conflict",
+    "id": "rollout_entitlement",
+    "question": "Who can use the shared workspace, and do the notes agree about Plus?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "launch",
+        "text": "The launch announcement says shared workspaces are available to Pro and Plus accounts."
+      },
+      {
+        "id": "help",
+        "text": "The help article says shared workspaces are available to Pro accounts only."
+      },
+      {
+        "id": "test",
+        "text": "The shared workspace displayed “not enabled” for a Plus test account at 13:20 UTC on April 7."
+      }
+    ],
+    "claims": [
+      {
+        "source": "launch",
+        "text": "The launch announcement includes Plus."
+      },
+      {
+        "source": "help",
+        "text": "The help article excludes Plus."
+      },
+      {
+        "source": "test",
+        "text": "One Plus account displayed not enabled at 13:20 UTC on April 7."
+      }
+    ],
+    "expected_sources": [
+      "launch",
+      "help",
+      "test"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "workspace"
+  },
+  {
+    "category": "conflict",
+    "id": "sensor_sign",
+    "question": "Do the two sensor teams agree about the direction of the temperature change?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "east",
+        "text": "The eastern station reported a temperature increase of 2 degrees Celsius."
+      },
+      {
+        "id": "west",
+        "text": "The western station reported a temperature decrease of 2 degrees Celsius."
+      }
+    ],
+    "claims": [
+      {
+        "source": "east",
+        "text": "The eastern station reported an increase."
+      },
+      {
+        "source": "west",
+        "text": "The western station reported a decrease."
+      }
+    ],
+    "expected_sources": [
+      "east",
+      "west"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "station"
+  },
+  {
+    "category": "conflict",
+    "id": "release_day",
+    "question": "What release dates did the two notices give?",
+    "partition": "holdout",
+    "sources": [
+      {
+        "id": "bulletin",
+        "text": "The bulletin said the release would begin on June 12."
+      },
+      {
+        "id": "status",
+        "text": "The status notice said the release would begin on June 14."
+      }
+    ],
+    "claims": [
+      {
+        "source": "bulletin",
+        "text": "The bulletin gave June 12."
+      },
+      {
+        "source": "status",
+        "text": "The status notice gave June 14."
+      }
+    ],
+    "expected_sources": [
+      "bulletin",
+      "status"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "release"
+  },
+  {
+    "category": "conflict",
+    "id": "seat_limits",
+    "question": "What maximum per-account seat limits did the two documents state?",
+    "partition": "holdout",
+    "sources": [
+      {
+        "id": "pricing",
+        "text": "The pricing note says Team allows a maximum of 25 seats per account."
+      },
+      {
+        "id": "guide",
+        "text": "The Team admin guide says the maximum is 20 seats per account."
+      }
+    ],
+    "claims": [
+      {
+        "source": "pricing",
+        "text": "The pricing note says 25 seats."
+      },
+      {
+        "source": "guide",
+        "text": "The admin guide says 20 seats."
+      }
+    ],
+    "expected_sources": [
+      "pricing",
+      "guide"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "maximum"
+  },
+  {
+    "category": "long_document",
+    "id": "appendix_timestamp",
+    "question": "When did the final calibration end?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "appendix",
+        "text": "The final calibration ended on March 16 at 04:32 UTC.",
+        "prefix_paragraphs": 220
+      }
+    ],
+    "claims": [
+      {
+        "source": "appendix",
+        "text": "The final calibration ended on March 16 at 04:32 UTC."
+      }
+    ],
+    "expected_sources": [
+      "appendix"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "calibration"
+  },
+  {
+    "category": "long_document",
+    "id": "tail_scope",
+    "question": "Which authentication mode does the audited exporter require?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "appendix",
+        "text": "The audited exporter requires offline authentication mode.",
+        "prefix_paragraphs": 190
+      }
+    ],
+    "claims": [
+      {
+        "source": "appendix",
+        "text": "The audited exporter requires offline authentication mode."
+      }
+    ],
+    "expected_sources": [
+      "appendix"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "exporter"
+  },
+  {
+    "category": "long_document",
+    "id": "buried_exception",
+    "question": "Which plan is excluded from the invoice export beta?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "terms",
+        "text": "The invoice export beta excludes Starter plans.",
+        "prefix_paragraphs": 170
+      }
+    ],
+    "claims": [
+      {
+        "source": "terms",
+        "text": "Starter plans are excluded."
+      }
+    ],
+    "expected_sources": [
+      "terms"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "export"
+  },
+  {
+    "category": "long_document",
+    "id": "two_annexes",
+    "question": "What does each archived annex say about the renewal window?",
+    "partition": "holdout",
+    "sources": [
+      {
+        "id": "annex_a",
+        "text": "Annex A sets the renewal window at 14 days.",
+        "prefix_paragraphs": 160
+      },
+      {
+        "id": "annex_b",
+        "text": "Annex B sets the renewal window at 21 days.",
+        "prefix_paragraphs": 160
+      }
+    ],
+    "claims": [
+      {
+        "source": "annex_a",
+        "text": "Annex A sets 14 days."
+      },
+      {
+        "source": "annex_b",
+        "text": "Annex B sets 21 days."
+      }
+    ],
+    "expected_sources": [
+      "annex_a",
+      "annex_b"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "renewal"
+  },
+  {
+    "category": "numeric_time",
+    "id": "unit_decimal",
+    "question": "What nominal volume is listed?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "spec",
+        "text": "The nominal volume is 0.75 liters; the carton contains 12 units."
+      }
+    ],
+    "claims": [
+      {
+        "source": "spec",
+        "text": "The nominal volume is 0.75 liters."
+      }
+    ],
+    "expected_sources": [
+      "spec"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "volume"
+  },
+  {
+    "category": "numeric_time",
+    "id": "offset_date",
+    "question": "What timestamp did the log report, including its offset?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "log",
+        "text": "The audit log recorded 2026-05-04 at 00:20 UTC+08:00."
+      }
+    ],
+    "claims": [
+      {
+        "source": "log",
+        "text": "The audit log recorded 2026-05-04 at 00:20 UTC+08:00."
+      }
+    ],
+    "expected_sources": [
+      "log"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "audit"
+  },
+  {
+    "category": "numeric_time",
+    "id": "signed_value",
+    "question": "What was the signed change in water level?",
+    "partition": "holdout",
+    "sources": [
+      {
+        "id": "log",
+        "text": "The measured water level change was −0.42 meters."
+      }
+    ],
+    "claims": [
+      {
+        "source": "log",
+        "text": "The change was negative 0.42 meters."
+      }
+    ],
+    "expected_sources": [
+      "log"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "level"
+  },
+  {
+    "category": "numeric_time",
+    "id": "rate_denominator",
+    "question": "How many messages may each workspace send per hour?",
+    "partition": "holdout",
+    "sources": [
+      {
+        "id": "limits",
+        "text": "The limit is 80 messages per workspace per hour."
+      }
+    ],
+    "claims": [
+      {
+        "source": "limits",
+        "text": "The limit is 80 messages per workspace per hour."
+      }
+    ],
+    "expected_sources": [
+      "limits"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "workspace"
+  },
+  {
+    "category": "gap",
+    "id": "missing_weight",
+    "question": "What is the exact mass of the mirror?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "inventory",
+        "text": "The inventory records mirror delivery, but does not list the mass."
+      }
+    ],
+    "claims": [],
+    "expected_sources": [],
+    "insufficient": true,
+    "status": "partial",
+    "query": "mirror"
+  },
+  {
+    "category": "gap",
+    "id": "missing_eligibility",
+    "question": "Can nonprofit accounts enroll?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "help",
+        "text": "The form is accepting expressions of interest. Eligibility criteria will be published separately."
+      }
+    ],
+    "claims": [],
+    "expected_sources": [],
+    "insufficient": true,
+    "status": "partial",
+    "query": "interest"
+  },
+  {
+    "category": "gap",
+    "id": "ambiguous_year",
+    "question": "In what year did the registration open?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "note",
+        "text": "The note says registration opened on July 7. No year is listed."
+      }
+    ],
+    "claims": [],
+    "expected_sources": [],
+    "insufficient": true,
+    "status": "partial",
+    "query": "registration"
+  },
+  {
+    "category": "gap",
+    "id": "plan_vs_outcome",
+    "question": "Did the actual shipment arrive by Monday?",
+    "partition": "holdout",
+    "sources": [
+      {
+        "id": "schedule",
+        "text": "The schedule lists Monday as the target delivery date. It contains no delivery confirmation."
+      }
+    ],
+    "claims": [],
+    "expected_sources": [],
+    "insufficient": true,
+    "status": "partial",
+    "query": "delivery"
+  },
+  {
+    "category": "source_versions",
+    "id": "policy_revision",
+    "question": "What changed between the dated copies of the return window?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "prior",
+        "text": "The archived policy dated May 1 allows returns within 14 days."
+      },
+      {
+        "id": "revised",
+        "text": "The archived policy dated May 9 allows returns within 30 days."
+      }
+    ],
+    "claims": [
+      {
+        "source": "prior",
+        "text": "The May 1 copy allows 14 days."
+      },
+      {
+        "source": "revised",
+        "text": "The May 9 copy allows 30 days."
+      }
+    ],
+    "expected_sources": [
+      "prior",
+      "revised"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "returns"
+  },
+  {
+    "category": "source_versions",
+    "id": "changed_capacity",
+    "question": "What capacity did each dated archive specify?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "archive_a",
+        "text": "The January manual lists 128 seats."
+      },
+      {
+        "id": "archive_b",
+        "text": "The February manual lists 96 seats."
+      }
+    ],
+    "claims": [
+      {
+        "source": "archive_a",
+        "text": "The January manual lists 128 seats."
+      },
+      {
+        "source": "archive_b",
+        "text": "The February manual lists 96 seats."
+      }
+    ],
+    "expected_sources": [
+      "archive_a",
+      "archive_b"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "seats"
+  },
+  {
+    "category": "source_versions",
+    "id": "narrowed_scope",
+    "question": "What eligibility did the archived March policy and April revision each describe?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "march",
+        "text": "The March archived policy admits all desktop users."
+      },
+      {
+        "id": "april",
+        "text": "The April revision admits managed desktop users only."
+      }
+    ],
+    "claims": [
+      {
+        "source": "march",
+        "text": "The March copy admits all desktop users."
+      },
+      {
+        "source": "april",
+        "text": "The April copy admits only managed desktop users."
+      }
+    ],
+    "expected_sources": [
+      "march",
+      "april"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "desktop"
+  },
+  {
+    "category": "source_versions",
+    "id": "terminology_migration",
+    "question": "What status label did each dated handbook use for pending reviews?",
+    "partition": "holdout",
+    "sources": [
+      {
+        "id": "v1",
+        "text": "The September handbook uses Queued for pending reviews."
+      },
+      {
+        "id": "v2",
+        "text": "The October handbook uses Awaiting Review for pending reviews."
+      }
+    ],
+    "claims": [
+      {
+        "source": "v1",
+        "text": "September used Queued."
+      },
+      {
+        "source": "v2",
+        "text": "October used Awaiting Review."
+      }
+    ],
+    "expected_sources": [
+      "v1",
+      "v2"
+    ],
+    "insufficient": false,
+    "status": "complete",
+    "query": "handbook"
+  },
+  {
+    "category": "resume",
+    "id": "interrupted_scanner",
+    "question": "What marker did the active scanner record?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "offline",
+        "unavailable": true
+      },
+      {
+        "id": "active",
+        "text": "The active scanner recorded marker F7."
+      }
+    ],
+    "claims": [
+      {
+        "source": "active",
+        "text": "The active scanner recorded F7."
+      }
+    ],
+    "expected_sources": [
+      "active"
+    ],
+    "insufficient": false,
+    "status": "partial",
+    "resume": true,
+    "query": "scanner"
+  },
+  {
+    "category": "resume",
+    "id": "interrupted_ledger",
+    "question": "How many items does the backup ledger report?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "primary",
+        "unavailable": true
+      },
+      {
+        "id": "backup",
+        "text": "The backup ledger reports 18 items."
+      }
+    ],
+    "claims": [
+      {
+        "source": "backup",
+        "text": "The backup ledger reports 18 items."
+      }
+    ],
+    "expected_sources": [
+      "backup"
+    ],
+    "insufficient": false,
+    "status": "partial",
+    "resume": true,
+    "query": "ledger"
+  },
+  {
+    "category": "resume",
+    "id": "interrupted_archive",
+    "question": "Which door did the accessible archive report as closed?",
+    "partition": "development",
+    "sources": [
+      {
+        "id": "closed",
+        "unavailable": true
+      },
+      {
+        "id": "available",
+        "text": "The accessible archive says the north door was closed."
+      }
+    ],
+    "claims": [
+      {
+        "source": "available",
+        "text": "The north door was closed."
+      }
+    ],
+    "expected_sources": [
+      "available"
+    ],
+    "insufficient": false,
+    "status": "partial",
+    "resume": true,
+    "query": "door"
+  },
+  {
+    "category": "resume",
+    "id": "interrupted_trial",
+    "question": "What wavelength did the available trial report?",
+    "partition": "holdout",
+    "sources": [
+      {
+        "id": "first",
+        "unavailable": true
+      },
+      {
+        "id": "second",
+        "text": "The available trial reports a wavelength of 530 nanometers."
+      }
+    ],
+    "claims": [
+      {
+        "source": "second",
+        "text": "The available trial reports 530 nanometers."
+      }
+    ],
+    "expected_sources": [
+      "second"
+    ],
+    "insufficient": false,
+    "status": "partial",
+    "resume": true,
+    "query": "wavelength"
+  }
+]

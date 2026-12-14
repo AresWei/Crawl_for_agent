@@ -44,6 +44,9 @@ class Frontier:
         self.threshold = float(params.get("score_threshold", "-inf"))
         self.limit = max(1, min(10000, int(params.get("max_discovered_urls", 1000))))
         self.same_site = params.get("same_site", True)
+        self.article_pagination = params.get('article_pagination', True)
+        if type(self.article_pagination) is not bool:
+            raise ValueError('article_pagination must be boolean')
         self.domains = {urlsplit(url).netloc for url in urls}
         self.policy = choices[self.kind](max_depth=max(0, min(50, int(params.get("max_depth", 0)))),
             filter_chain=filters.FilterChain(chain), url_scorer=self.scorer, include_external=not self.same_site,
@@ -66,6 +69,8 @@ class Frontier:
         return chosen
 
     async def discover(self, state, item, payload):
+        if self.article_pagination and "article_pagination" in payload:
+            await self.discover_article_next(state, item, payload["article_pagination"])
         known = set(state["visited"]) | {p["url"] for p in state["pending"] + state["failed"]}
         grouped = {"internal": [], "external": []}
         for link in payload["links"]:
@@ -93,3 +98,31 @@ class Frontier:
             state["pending"].sort(key=lambda p: (-p.get("score", 0), p["depth"], p["url"]))
         elif self.kind == "bfs":
             state["pending"].sort(key=lambda p: p["depth"])
+
+    async def discover_article_next(self, state, item, receipt):
+        if not receipt['coverage']['complete']:
+            state['coverage_limit']=receipt['coverage']['reason']
+            return
+        if not receipt['candidates']:return
+        candidate=receipt['candidates'][0];url=candidate['url']
+        known=set(state['visited'])|{entry['url'] for entry in state['pending']+state['failed']}|{item['url']}
+        reason=None
+        if url in known:reason='already_registered'
+        elif len(known)>=self.limit:reason='discovery_budget'
+        elif not await self.policy.filter_chain.apply(url):reason='url_filter'
+        score=self.scorer.score(url) if self.scorer else 0
+        if reason is None and score<self.threshold:reason='score_threshold'
+        if reason:
+            receipt['skipped'].append({'url':url,'reason':reason})
+            if reason!='already_registered':
+                receipt['coverage']={'complete':False,'reason':reason}
+                state['coverage_limit']='discovery_budget' if reason=='discovery_budget' else 'article_pagination_'+reason
+            return
+        # Continuation is the same article, not another deep-link level. The
+        # unified driver's existing max_pages/request/time budgets still apply.
+        continuation={'url':url,'depth':item['depth'],'parent_url':item['url'],'score':score,
+            'relation':'article_next','article_root_url':item.get('article_root_url',item['url']),
+            'article_page':candidate['page_number'],'pagination_signal':candidate['signal']}
+        if self.kind=='dfs':state['pending'].insert(0,continuation)
+        else:state['pending'].append(continuation)
+        receipt['queued'].append(url)

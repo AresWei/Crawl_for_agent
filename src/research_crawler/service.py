@@ -4,14 +4,16 @@ import asyncio
 import importlib
 import importlib.util
 import json
+import re
 import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlparse
 
-from fastapi import FastAPI, Header, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, FileResponse
+from fastapi import FastAPI, Header, HTTPException, Path as PathParam, Query, Request
+from fastapi.responses import HTMLResponse, JSONResponse, FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -63,7 +65,7 @@ async def codex_model_health(root):
 def build_runner(store: Store, paths: AppPaths) -> tuple[JobRunner, dict]:
     runner = JobRunner(store, paths)
     modules = {}
-    for name in ("web", "platforms", "search", "analysis", "accounts", "discovery", "media", "media_analysis", "comment_reports", "wordcloud", "exports", "seeding", "platform_discovery", "vision", "creation", "cache_transfer"):
+    for name in ("web", "platforms", "search", "analysis", "accounts", "discovery", "media", "media_analysis", "comment_reports", "exports", "seeding", "platform_discovery", "cache_transfer"):
         module_name = f"research_crawler.adapters.{name}"
         if importlib.util.find_spec(module_name) is None:
             modules[name] = {"status": "not_implemented"}
@@ -86,6 +88,7 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
     else:
         runner, modules = runner_override, {"test": {"status": "registered"}}
     active: dict[str, asyncio.Task] = {}
+    admission = asyncio.Lock()
     codex_health_cache = {'expires':0.0, 'value':None}
     codex_health_lock = asyncio.Lock()
     token_file = paths.root / "state" / "api-token"
@@ -155,11 +158,7 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
         except (OSError, ValueError):
             api_status = {'supported': True, 'configured': False, 'profiles': [],
                           'status': 'configuration_unavailable', 'explicit_selection_required': True}
-        model_status = {"available": False}
-        if "answer.model" in runner.handlers:
-            from .intelligence.local_model import LocalModelClient
-            async with LocalModelClient(paths.root, timeout=3) as model:
-                model_status = await model.health()
+        model_status = {"available": False, "status": "removed"}
         codex_status = {'available':False,'status':'not_registered'}
         if any(kind in runner.handlers for kind in ('answer.model','research.answer')):
             # One login/status subprocess group per 30 seconds, even when
@@ -172,6 +171,8 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
         return {"version": __version__, "home": str(paths.root), "modules": modules,
                 "handlers": list(runner.handlers), "active": list(active),
                 "model": model_status, "codex_model":codex_status, "model_api": api_status,
+                "collection_safety": {"protected_aliases": ["main"], "dedicated_session_required": True,
+                                      "shared_access_holds": True},
                 "acceptance": "in_progress", "paid_api_enabled": api_status['configured']}
 
     @app.get('/api/model-profiles')
@@ -214,8 +215,8 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
             raise HTTPException(503, '模型 API 配置暂时无法删除。') from None
 
     @app.get("/api/jobs")
-    async def jobs():
-        return {"jobs": store.jobs()}
+    def jobs(view: Literal["full", "summary"] = "full"):
+        return JSONResponse({"jobs": store.job_summaries() if view == "summary" else store.jobs()})
 
     @app.get("/api/accounts")
     async def accounts():
@@ -271,8 +272,12 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
 
     @app.post("/api/accounts", status_code=201)
     async def add_account(body: NewAccount):
+        from .core.collection_identity import CollectionIdentityDenied
+
         try:
             return AccountStore(paths).create(body.platform, body.account, domains=body.domains)
+        except CollectionIdentityDenied as error:
+            raise HTTPException(409, str(error)) from None
         except ValueError:
             raise HTTPException(422, "Choose a supported platform and an account name using letters, digits, dots, dashes or underscores")
 
@@ -355,8 +360,6 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
     async def submit(body: NewJob):
         if body.kind not in runner.handlers:
             raise HTTPException(422, "This capability is not implemented in the current build")
-        if len(active) >= 2:
-            raise HTTPException(429, "Two tasks are already running; wait or pause one")
         if body.kind == 'export.remote':
             from .exports.remote_jobs import validate_params
             try:
@@ -391,75 +394,120 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
                     raise HTTPException(422, "Each URL must be an HTTP(S), explicit local file or raw source")
             if type(body.params.get("max_pages", 8)) is not int or not 1 <= body.params.get("max_pages", 8) <= 50:
                 raise HTTPException(422, "max_pages must be between 1 and 50")
-        try:
-            job = store.create_job(body.kind, body.params)
-        except ValueError:
-            raise HTTPException(422, '任务参数无效。API 回答请指定配置名称，密钥和连接参数应在模型 API 配置中保存。') from None
-        launch(job["id"])
+        async with admission:
+            if len(active) >= 2:
+                raise HTTPException(429, "Two tasks are already running; wait or pause one")
+            try:
+                job = await asyncio.to_thread(store.create_job, body.kind, body.params)
+            except ValueError:
+                raise HTTPException(422, '任务参数无效。API 回答请指定配置名称，密钥和连接参数应在模型 API 配置中保存。') from None
+            launch(job["id"])
         return job
 
     @app.get("/api/jobs/{job_id}")
-    async def inspect_job(job_id: str):
-        job = store.job(job_id)
-        return {"job": job, "counts": store.counts(job_id), "resume_limits": platform_resume_limits(job),
-                "records": store.observations(job_id), "events": store.events(job_id),
-                "waiting_for_login": job_id in getattr(getattr(runner, "login_manager", None), "waiting", {})}
+    def inspect_job(job_id: str, view: Literal["full", "progress"] = "full"):
+        if view == "progress":
+            result = store.job_progress(job_id)
+        else:
+            job = store.job(job_id)
+            result = {"job": job, "counts": store.counts(job_id), "resume_limits": platform_resume_limits(job),
+                      "records": store.observations(job_id), "events": store.events(job_id)}
+        result["waiting_for_login"] = job_id in getattr(getattr(runner, "login_manager", None), "waiting", {})
+        return JSONResponse(result)
+
+    @app.get("/api/jobs/{job_id}/records")
+    def job_records(job_id: str, offset: int = Query(0, ge=0, le=2**31-1), limit: int = Query(20, ge=1, le=50)):
+        return JSONResponse(store.workbench_records(job_id, offset, limit))
+
+    @app.get("/api/jobs/{job_id}/evidence/{answer_key}/{claim_index}/{support_index}")
+    def evidence_peek(job_id: str, answer_key: str = PathParam(pattern=r"^[0-9a-f]{64}$"),
+                      claim_index: int = PathParam(ge=0, le=2**31-1),
+                      support_index: int = PathParam(ge=0, le=2**31-1),
+                      content_hash: str = Query(pattern=r"^[0-9a-f]{64}$"),
+                      records_revision: str = Query(pattern=r"^[0-9]{1,20}$")):
+        from .workbench_evidence import EvidenceUnavailable, workbench_evidence
+        try:
+            return workbench_evidence(store, job_id, answer_key, claim_index, support_index,
+                                      content_hash=content_hash, records_revision=records_revision)
+        except EvidenceUnavailable:
+            raise HTTPException(404, "Verified evidence unavailable") from None
 
     @app.post("/api/jobs/{job_id}/{action}")
     async def control(job_id: str, action: str, body: dict | None = None):
-        if body and (action != "resume" or set(body) - {"max_items"}):
-            raise HTTPException(422, "Only resume accepts the max_items option")
+        if body and (action != "resume" or set(body) - {"max_items", "confirm_access"}):
+            raise HTTPException(422, "Only resume accepts max_items and confirm_access")
         if body is not None and "max_items" in body and (type(body["max_items"]) is not int or not 1 <= body["max_items"] <= 1000):
             raise HTTPException(422, "max_items must be an integer from 1 to 1000")
-        job = store.job(job_id)
         if action == "confirm-login":
             manager = getattr(runner, "login_manager", None)
             if manager is None or job_id not in manager.waiting:
+                await asyncio.to_thread(store.job, job_id)
                 raise HTTPException(409, "This task is not waiting for a login confirmation")
             manager.confirm(job_id)
         elif action == "resume":
-            if job_id in active:
-                raise HTTPException(409, "Task is already active")
-            if len(active) >= 2:
-                raise HTTPException(429, "Worker capacity reached")
-            if job["kind"] not in runner.handlers:
-                raise HTTPException(422, "Task handler unavailable")
-            try:
-                store.resume_job(job_id, max_items=(body or {}).get("max_items"), expected_status=job["status"])
-            except ValueError as error:
-                raise HTTPException(422, str(error)) from None
-            launch(job_id)
+            async with admission:
+                job = await asyncio.to_thread(store.job, job_id)
+                if job_id in active:
+                    raise HTTPException(409, "Task is already active")
+                if len(active) >= 2:
+                    raise HTTPException(429, "Worker capacity reached")
+                if job["kind"] not in runner.handlers:
+                    raise HTTPException(422, "Task handler unavailable")
+                try:
+                    resumed = await asyncio.to_thread(store.resume_job, job_id, max_items=(body or {}).get("max_items"),
+                        expected_status=job["status"], confirm_access=(body or {}).get("confirm_access", False))
+                except ValueError as error:
+                    raise HTTPException(422, str(error)) from None
+                launch(job_id)
+                return resumed
         elif action in {"pause", "cancel"}:
+            job = await asyncio.to_thread(store.job, job_id)
             if job["status"] == "running":
-                store.request_action(job_id, action)
+                await asyncio.to_thread(store.request_action, job_id, action)
             elif action == "cancel":
-                store.transition(job_id, "cancelled")
+                await asyncio.to_thread(store.transition, job_id, "cancelled", expected=job["status"])
             else:
                 raise HTTPException(409, "Only a running task can pause")
         else:
+            await asyncio.to_thread(store.job, job_id)
             raise HTTPException(404, "Unknown action")
-        return store.job(job_id)
+        return await asyncio.to_thread(store.job, job_id)
+
+    @app.get("/api/jobs/{job_id}/export/evidence.zip", response_class=Response)
+    def export_evidence(job_id: str, request: Request, answer_key: str, content_hash: str, records_revision: str,
+                        view: Literal["classic", "reading"] = "classic"):
+        from .exports.evidence_projection import evidence_projection
+        if (any(len(request.query_params.getlist(key)) != 1
+                for key in ("answer_key", "content_hash", "records_revision"))
+                or len(request.query_params.getlist("view")) > 1
+                or not all(re.fullmatch("[0-9a-f]{64}", key) for key in (answer_key, content_hash))
+                or not re.fullmatch("[0-9]{1,20}", records_revision)):
+            raise HTTPException(422, "Invalid evidence selection")
+        try:
+            projection = evidence_projection(store, job_id, answer_key, content_hash, records_revision)
+            from .exports.evidence_package import build_package
+            package = build_package(projection, reading=True) if view == "reading" else build_package(projection)
+        except ValueError:
+            raise HTTPException(404, "Verified evidence package unavailable") from None
+        return Response(package, media_type="application/zip", headers={
+            "Content-Disposition": 'attachment; filename="research-evidence.zip"'})
 
     @app.get("/api/jobs/{job_id}/export/json")
-    async def export(job_id: str):
-        job = store.job(job_id)
-        rows, offset = [], 0
-        while True:
-            batch = store.observations(job_id, limit=1000, offset=offset)
-            rows.extend(batch)
-            if len(batch) < 1000:
-                break
-            offset += len(batch)
-        return JSONResponse({"job": job, "records": rows}, headers={
+    def export(job_id: str, records_revision: str | None = Query(None, max_length=20)):
+        return JSONResponse(store.export_observations(job_id, records_revision), headers={
             "Content-Disposition": f'attachment; filename="research-{job_id}.json"'})
 
     @app.get("/api/jobs/{job_id}/files/{record_key}/{file_index}")
-    async def export_file(job_id: str, record_key: str, file_index: int):
-        store.job(job_id)
+    def export_file(job_id: str, record_key: str, file_index: int,
+                    content_hash: str | None = Query(None, pattern=r"^[a-f0-9]{64}$")):
         with store.connection() as db:
+            if db.execute("SELECT 1 FROM jobs WHERE id=?", (job_id,)).fetchone() is None:
+                raise KeyError(job_id)
             row = db.execute("""SELECT v.payload_json FROM observations o JOIN record_versions v
                 ON v.record_key=o.record_key AND v.content_hash=o.content_hash
-                WHERE o.job_id=? AND o.record_key=? ORDER BY o.observed_at DESC LIMIT 1""", (job_id, record_key)).fetchone()
+                WHERE o.job_id=? AND o.record_key=? AND (? IS NULL OR o.content_hash=?)
+                ORDER BY o.observed_at DESC,o.content_hash DESC LIMIT 1""",
+                (job_id, record_key, content_hash, content_hash)).fetchone()
         if row is None:
             raise HTTPException(404, "File record not found")
         payload = json.loads(row[0])

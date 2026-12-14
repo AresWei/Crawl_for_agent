@@ -5,6 +5,7 @@ import copy
 from contextlib import aclosing
 import hashlib
 import json
+import logging
 import math
 import time
 from pathlib import Path
@@ -23,7 +24,9 @@ from .cache import PageCache, utc_now
 from .cache_fingerprint import compute_head_fingerprint
 from .cache_validator import CacheValidator, CacheValidationResult
 from .deep_crawling.support import head_fetcher
-from .document import extract_document, normalize_url
+from .article_pagination import article_next_links
+from .document import (extract_document, extraction_coverage, missing_required_fields,
+                       normalize_url, required_field_names)
 from .frontier import Frontier
 from .dispatch import DispatchPolicy, DispatchMemoryPressure
 from .streaming import results_in_order
@@ -37,6 +40,61 @@ class LimitReached(Exception):
     pass
 
 
+def http_source_adequacy(document, url, params):
+    """Check observed content and requested extraction needs, never script presence alone."""
+    soup=BeautifulSoup(document,'lxml')
+    dynamic=any((node.get('type','').lower() not in {'application/ld+json','application/json'})
+                for node in soup.find_all('script'))
+    link_only_usable=bool(params.get('prefetch') and soup.find('a',href=True))
+    missing=[]
+    if params.get('css_selector') and not soup.select(params['css_selector']):missing.append('css_selector')
+    if params.get('schema'):
+        from .extraction_strategy import JsonCssExtractionStrategy,JsonLxmlExtractionStrategy,JsonXPathExtractionStrategy
+        choices={'css':JsonCssExtractionStrategy,'lxml':JsonLxmlExtractionStrategy,'xpath':JsonXPathExtractionStrategy}
+        kind=params.get('schema_type','css')
+        if kind not in choices:raise ValueError('Unknown schema_type')
+        records=choices[kind](params['schema']).extract(url,document)
+        fields=required_field_names(params)
+        if not records:missing.append('schema_records')
+        elif fields and not any(not missing_required_fields(record, fields) for record in records):
+            missing.append('schema_fields')
+    # lxml can place title-prefixed fragments wholly inside an implicit head.
+    # Preserve observed body nodes as the document extractor does, while still
+    # excluding actual head metadata (a title alone is not usable evidence).
+    if soup.body is None and soup.head is not None:
+        head = soup.head
+        for node in list(head.contents):
+            if getattr(node, 'name', None) not in {'title', 'base', 'link', 'meta', 'style', 'script', 'noscript', 'template'}:
+                head.insert_before(node.extract())
+    for node in soup.select('script,style,noscript,template,head,nav,header,footer,[hidden],[aria-hidden="true"]'):
+        node.decompose()
+    selected=soup.select(params['css_selector']) if params.get('css_selector') else [soup.body or soup]
+    text=' '.join(node.get_text(' ',strip=True) for node in selected)
+    media=any(node.select_one('img[src],img[data-src],video[src],audio[src],source[src]') or
+        (node.name in {'img','video','audio','source'} and (node.get('src') or node.get('data-src'))) for node in selected)
+    shell=text.casefold().strip(' .…!\n\t') in {'','loading','please wait','loading content','加载中','正在加载','请稍候',
+        'please enable javascript','you need to enable javascript to run this app'}
+    usable=(bool(text) and not shell) or media or link_only_usable or bool(params.get('schema') and not missing)
+    return {'usable_body':usable,'body_characters':len(text),'missing_requested':missing,
+            'dynamic_script_observed':dynamic,'sufficient':usable and not missing,
+            'browser_needed':dynamic and (not usable or bool(missing)),
+            'basis':'observed_body_and_requested_selectors_fields','semantic_completeness_verified':False}
+
+
+async def guard_observed_access(context,url,status,document):
+    """Pause on recognized access gates; short/empty pages alone are not gates."""
+    from .antibot_detector import _TIER1_PATTERNS
+    receipt=assess_blocking(status,document,enabled=True,source_kind='http')
+    strong={reason for _,reason in _TIER1_PATTERNS}|{'reCAPTCHA on block page','hCaptcha on block page','Cloudflare interstitial','Cloudflare browser check'}
+    reason='challenge' if receipt['blocked'] and receipt['reason'] in strong else None
+    if reason is None and any(part in {'login','signin','sign-in','passport'} for part in urlsplit(url).path.lower().split('/')):
+        soup=BeautifulSoup(document,'lxml')
+        if soup.select_one('form input[type="password"]'):reason='login_required'
+    if reason:
+        from ..core.crawl_safety import pause_for_access
+        await pause_for_access(context,url,reason=reason,platform='web')
+
+
 def classify_source(payload, params, url):
     if isinstance(payload.get('status_code'),int) and payload['status_code']>=400:
         payload['http_error_response']=True
@@ -46,6 +104,29 @@ def classify_source(payload, params, url):
         payload['blocking']=assess_blocking(payload.get('status_code'),payload['html'],enabled=True,
             source_kind=kind,downloaded=bool(payload.get('downloads')) and not payload['html'])
     payload['source_usable']=not (payload.get('blocking',{}).get('exclude_from_answers') or payload.get('http_error_response'))
+
+
+async def _close_failed_capture_page(page):
+    """Bound a failed capture's close without orphaning its protocol task."""
+    closing = asyncio.create_task(page.close())
+    try:
+        done, _ = await asyncio.wait({closing}, timeout=.75)
+        if not done or closing.cancelled() or closing.exception() is not None:
+            # The job's exit stack still owns the context, browser and driver.
+            # Never replace the capture/control error or log a provider payload.
+            logging.getLogger(__name__).warning(
+                "Capture page close unconfirmed; deferring reclamation to its owner")
+    finally:
+        try:
+            if not closing.done():
+                closing.cancel()
+                # Playwright can wait for the same callback while aborting a
+                # protocol call. Give that handshake its own short grace period.
+                await asyncio.wait({closing}, timeout=.25)
+        finally:
+            if not closing.done():
+                closing.cancel()
+            await asyncio.gather(closing, return_exceptions=True)
 
 
 class WebSession:
@@ -68,6 +149,15 @@ class WebSession:
         self.browser_session = None
         self.snapshots = {}
         self.http_tls = {}
+        if type(self.params.get('capture_original_response',False)) is not bool:
+            raise ValueError('capture_original_response must be boolean')
+        capture_limit=self.params.get('original_response_max_bytes',1000000)
+        if type(capture_limit) is not int or not 1<=capture_limit<=5000000:
+            raise ValueError('original_response_max_bytes must be in 1..5000000')
+        if self.params.get('capture_original_response') and (any(self.params.get(key) for key in (
+            'account','headers','storage_state','cookies','browser_profile','cdp_url','http_body','http_json','http_form'))
+            or self.params.get('http_method','GET').upper()!='GET'):
+            raise ValueError('Original response capture accepts anonymous GET inputs without supplied identity or headers')
         if self.params.get('remove_consent_popups'):
             raise ValueError('remove_consent_popups source behavior accepts privacy choices; it is not integrated as automatic collection')
         for name in ('text_mode','light_mode','adjust_viewport_to_content','override_navigator','simulate_user','magic'):
@@ -260,6 +350,7 @@ class WebSession:
         self._browser_hook_events.clear()
         script_results = []
         script_interrupted = False
+        capture_failed = False
         async def run_scripts(value, phase):
             result = await execute_scripts(page, value, self.ctx, adapter=self.adapter)
             script_results.append({'phase': phase, **result['summary']})
@@ -292,6 +383,8 @@ class WebSession:
                     if response is not None and response.status >= 400:
                         raise ValueError("http_status_" + str(response.status))
                 await self.hook("after_goto", page, hook_results, url=url, response=response)
+            if page.url.startswith(('http://','https://')) and not download_navigation:
+                await guard_observed_access(self.ctx,page.url,response.status if response else None,await page.content())
             if 'ignore_body_visibility' in self.params or self.params.get('body_visibility_timeout') is not None:
                 visibility_timeout = self.params.get('body_visibility_timeout',30000) / 1000
                 try:
@@ -394,6 +487,8 @@ class WebSession:
                 captured = await page.content()
             if viewport_receipt is not None:
                 dom_details['content_viewport'] = viewport_receipt
+            if page.url.startswith(('http://','https://')):
+                await guard_observed_access(self.ctx,page.url,response.status if response else None,captured)
             try:
                 hook_value = await self.hook('before_return_html', page, hook_results, html=captured)
                 if 'before_return_html' in self.hooks.transforms:
@@ -478,6 +573,9 @@ class WebSession:
             self.details[url] = {'hooks_executed': hook_results, 'javascript_execution': error.summary,
                                  'capture_interrupted': True}
             return '', url, response.status if response else None, {}
+        except BaseException:
+            capture_failed = True
+            raise
         finally:
             try:
                 if content_viewport:
@@ -488,7 +586,10 @@ class WebSession:
                 if session_id and page != self.external_page:
                     self.session_pages.touch(session_id)
                 if (not session_id or script_interrupted) and page != self.external_page:
-                    await page.close()
+                    if capture_failed:
+                        await _close_failed_capture_page(page)
+                    else:
+                        await page.close()
                 if hasattr(self.browser_session, "drain"):
                     await self.browser_session.drain()
 
@@ -521,9 +622,14 @@ class WebSession:
                                  'text_decoding':decoded.evidence()}
         if raw is not None and len(raw.encode("utf-8")) > self.max_html_bytes:
             raise LimitReached("html_byte_budget")
+        if raw is not None and self.params.get('capture_original_response'):
+            raise ValueError('Original response capture requires an HTTP input, not a supplied local document')
         forced = 'ignore_body_visibility' in self.params or self.hooks.active or any(self.params.get(k) for k in ("body_visibility_timeout", "avoid_css", "avoid_ads", "memory_saving_mode", "override_navigator", "simulate_user", "magic", "text_mode", "light_mode", "max_pages_before_recycle", "adjust_viewport_to_content", "screenshot", "pdf", "mhtml", "wait_for", "js_code", "js_code_before_wait", "scroll_steps", "session_steps", "scan_full_page", "hooks", "cdp_url", "browser_profile", "browser_type", "browser_provider", "process_iframes", "flatten_shadow_dom", "remove_overlay_elements", "virtual_scroll_config", "c4a_script", "capture_network_requests", "capture_console_messages", "capture_response_bodies", "accept_downloads"))
         if render == "browser" or forced:
+            if self.params.get('capture_original_response'):
+                raise ValueError('Original HTTP response capture cannot be combined with forced browser capture')
             document, final_url, status, artifacts = await self.browse(url, raw)
+            self.details.setdefault(url,{})['capture_actions']={'steps':['explicit_browser'],'stop_reason':'explicit_browser_capture'}
             return document, final_url, status, artifacts, "browser"
         if raw is not None:
             return raw, url, None, {}, "local" if url.startswith("file:") else "raw"
@@ -535,21 +641,70 @@ class WebSession:
         if tls is not None:
             self.details[url]['tls']=tls
         if data.startswith(b"%PDF") or "application/pdf" in headers.get("content-type", ""):
+            if self.params.get('capture_original_response'):
+                raise ValueError('Original response capture currently accepts HTML responses only')
             return await self.pdf_document(data, url), final_url, status, {}, "pdf"
         decoded = await asyncio.to_thread(decode_http_text,data,headers,encoding=self.params.get('encoding'))
         document = decoded.text
         self.details[url]['text_decoding'] = decoded.evidence()
-        if render == "auto" and BeautifulSoup(document, "lxml").find("script"):
+        await guard_observed_access(self.ctx,final_url,status,document)
+        original_artifacts={}
+        if self.params.get('capture_original_response'):
+            captured_at=utc_now();limit=self.params.get('original_response_max_bytes',1000000)
+            body=data[:limit]
+            target=self.ctx.paths.run(self.ctx.job_id)/('http-body-'+hashlib.sha256(url.encode()).hexdigest()[:16]+'-'+hashlib.sha256(body).hexdigest()+'.bin')
+            def save_body():
+                target.parent.mkdir(parents=True,exist_ok=True)
+                temporary=target.with_suffix('.tmp');temporary.write_bytes(body);temporary.replace(target)
+            await asyncio.to_thread(save_body)
+            self.details[url]['original_response']={'path':str(target),'source_kind':'http_decoded_transfer_body',
+                'captured_at':captured_at,'received_bytes':len(data),'captured_bytes':len(body),
+                'received_sha256':hashlib.sha256(data).hexdigest(),'captured_sha256':hashlib.sha256(body).hexdigest(),
+                'coverage':{'complete':len(body)==len(data),'reason':None if len(body)==len(data) else 'original_response_byte_budget'},
+                'contains_headers':False,'private_job_artifact':True,'wire_bytes':False}
+            original_artifacts['original_response']=str(target)
+        adequacy=await asyncio.to_thread(http_source_adequacy,document,final_url,self.params)
+        actions={'steps':['http_fetch'],'stop_reason':'http_sufficient' if adequacy['sufficient'] else 'no_dynamic_fallback',
+                 'http_adequacy':adequacy,'coverage':{'complete':adequacy['sufficient'],
+                    'reason':None if adequacy['sufficient'] else 'requested_content_unavailable'}}
+        self.details[url]['capture_actions']=actions
+        if render == "auto" and adequacy['browser_needed']:
+            retained_details=dict(self.details[url])
+            http_probe={key:retained_details.pop(key) for key in ('source_bytes','source_sha256','text_decoding','response_headers') if key in retained_details}
+            retained_details['http_probe']=http_probe
             document, final_url, status, artifacts = await self.browse(url)
-            return document, final_url, status, artifacts, "browser"
+            final_adequacy=await asyncio.to_thread(http_source_adequacy,document,final_url,self.params)
+            actions.update(steps=['http_fetch','browser_fallback'],stop_reason='dynamic_browser_capture')
+            actions['browser_adequacy']=final_adequacy
+            actions['coverage']={'complete':final_adequacy['sufficient'],
+                'reason':None if final_adequacy['sufficient'] else 'requested_content_unavailable'}
+            self.details[url]={**retained_details,**self.details.get(url,{}),'capture_actions':actions}
+            return document, final_url, status, {**original_artifacts,**artifacts}, "browser"
+        if render=='http':actions['stop_reason']='explicit_http_capture'
         tls_artifacts={'tls_'+key:entry['path'] for key,entry in (tls or {}).get('exports',{}).items()}
-        return document, final_url, status, tls_artifacts, "http"
+        return document, final_url, status, {**tls_artifacts,**original_artifacts}, "http"
+
+
+REMOVED_OPTIONS = ('llm_extraction', 'llm_tables', 'llm_content_filter', 'schema_inference')
+
+
+def reject_removed_options(params):
+    """These options needed the local model, which was removed from the project."""
+    configs = [params] + [item for item in params.get('run_configs') or [] if isinstance(item, dict)]
+    found = sorted({key for item in configs for key in REMOVED_OPTIONS if item.get(key) is not None})
+    if found:
+        raise ValueError('Removed with the local model: ' + ', '.join(found) +
+                         '; use CSS/XPath/regex extraction or an explicit schema instead')
 
 
 async def collect_web(ctx: JobContext) -> dict[str, Any]:
+    from ..core.crawl_safety import CrawlAccessPaused
     from .configs import normalize_params
     from .crawlers import prepare_crawler_params
     params = prepare_crawler_params(normalize_params(ctx.params))
+    reject_removed_options(params)
+    if "required_fields" in params:
+        required_field_names(params)
     raw_urls = params.get("urls", [])
     raw_urls = [raw_urls] if isinstance(raw_urls, str) else raw_urls
     if not isinstance(raw_urls, list) or len(raw_urls) > 1000:
@@ -757,6 +912,22 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
         acquired_sources[item['url']] = (item, payload, hit)
         if payload.get('source_usable') is False:
             return payload,hit
+        if payload.get("extracted") is not None:
+            fields = required_field_names(params)
+            if fields:
+                payload["extraction_validation"] = await asyncio.to_thread(
+                    extraction_coverage, payload["extracted"], fields)
+        if (frontier.article_pagination and payload["render_mode"] in {"http", "browser"}
+                and params.get("http_method", "GET").upper() == "GET"
+                and not params.get("prefetch") and not params.get("session_steps")
+                and (not params.get("target_id") or params.get("cdp_navigate"))):
+            pagination = await asyncio.to_thread(article_next_links,
+                payload["html"], payload["final_url"], params.get("exclude_domains", ()))
+            if pagination["candidates"] or pagination["skipped"]:
+                payload["article_pagination"] = pagination
+        if item.get("relation") == "article_next":
+            payload.update(article_page=item["article_page"], article_root_url=item["article_root_url"],
+                           pagination_signal=item["pagination_signal"])
         if params.get('crawler') is not None:
             from .crawlers import enrich_crawler
             remaining=maximum_seconds-(time.monotonic()-started)
@@ -767,31 +938,6 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                 payload['crawler']={'status':'partial','records':[],'limits':['job_time_budget']}
             except (ValueError,TypeError,ImportError) as error:
                 payload['crawler']={'status':'partial','records':[],'limits':['crawler_processing_error'],'error_type':type(error).__name__}
-        for parameter,key in [('schema_inference','schema_inference'),('llm_tables','llm_tables')]:
-            if params.get(parameter) is None:continue
-            remaining=maximum_seconds-(time.monotonic()-started)
-            try:
-                async with asyncio.timeout(max(.001,remaining)):
-                    if parameter=='schema_inference':
-                        from .schema_inference import infer_schema
-                        config={**params[parameter],'identity_scope':cache.partition}
-                        payload[key]=await controlled(ctx,infer_schema(payload['html'],payload['final_url'],config,context=ctx))
-                    else:
-                        from .local_tables import extract_tables_local
-                        payload[key]=await controlled(ctx,extract_tables_local(payload,payload['final_url'],params[parameter],context=ctx))
-            except TimeoutError:
-                payload[key]={'status':'partial','coverage':{'complete':False,'reason':'job_time_budget'}}
-            except (ValueError,TypeError,ImportError) as error:
-                payload[key]={'status':'partial','coverage':{'complete':False,'reason':'structure_processing_error'},'error_type':type(error).__name__}
-        if params.get('llm_content_filter') is not None:
-            from .local_content_filter import filter_local
-            remaining=maximum_seconds-(time.monotonic()-started)
-            try:
-                async with asyncio.timeout(max(.001,remaining)):
-                    payload['local_content_filter']=await controlled(ctx,filter_local(payload,payload['final_url'],
-                        params['llm_content_filter'],context=ctx,identity_partition=cache.partition))
-            except TimeoutError:
-                payload['local_content_filter']={'status':'partial','coverage':{'complete':False,'reason':'job_time_budget'}}
         if params.get('semantic_extraction') is not None or params.get('chunking',{}).get('type') in {'nlp_sentence','nlp_topic'}:
             from .semantic_enrichment import enrich
             await enrich(ctx,payload)
@@ -806,18 +952,6 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
             except TimeoutError:
                 payload['link_preview'] = {'status':'partial','results':[],
                     'coverage':{'complete':False,'reason':'job_time_budget'}}
-        if params.get('llm_extraction') is not None:
-            from .local_extraction import extract_local
-            remaining = maximum_seconds - (time.monotonic() - started)
-            try:
-                if session.budget.reason:
-                    raise TimeoutError()
-                async with asyncio.timeout(max(.001, remaining)):
-                    payload['llm_extraction'] = await controlled(ctx, extract_local(
-                        payload, payload['final_url'], params['llm_extraction'], context=ctx))
-            except TimeoutError:
-                payload['llm_extraction'] = {'status': 'partial', 'records': [],
-                    'coverage': {'complete': False, 'reason': 'job_time_budget'}, 'model_claim': True}
         return payload, hit
 
     async def preserve_sources():
@@ -847,9 +981,9 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
             payload = copy.deepcopy(source)
             source_params=(await capture_scope(url))[1]
             payload.update(depth=item['depth'], parent_url=item.get('parent_url'), score=item.get('score', 0))
-            for option, key in [('link_preview_config', 'link_preview'), ('llm_extraction', 'llm_extraction'),('llm_content_filter','local_content_filter'),('schema_inference','schema_inference'),('llm_tables','llm_tables'),('crawler','crawler')]:
+            for option, key in [('link_preview_config', 'link_preview'), ('crawler','crawler')]:
                 if source_params.get(option) is not None and key not in payload:
-                    payload[key] = {'status': 'partial', 'records' if key == 'llm_extraction' else 'results': [],
+                    payload[key] = {'status': 'partial', 'results': [],
                         'coverage': {'complete': False, 'reason': 'enrichment_interrupted'}}
             scope = 'pdf_pages' if payload['render_mode'] == 'pdf' else 'captured_dom' if payload['render_mode'] == 'browser' else 'response_html'
             recovered.append(Record(source='web', kind='page', native_id=url, url=payload['final_url'], payload=payload,
@@ -930,20 +1064,20 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                         payload.update(depth=item["depth"], parent_url=item.get("parent_url"), score=item.get("score", 0))
                         content_bytes += len(payload["html"].encode("utf-8"))
                         incomplete = bool(session.blocked_requests or payload.get("pdf_truncated") or not payload.get('dom_coverage',{}).get('complete',True)
-                                          or payload.get('llm_extraction',{}).get('status','complete') != 'complete'
                                         or payload.get('link_preview',{}).get('status','complete') != 'complete'
                                         or payload.get('c4a_result',{}).get('success',True) is False
                                         or not payload.get('browser_evidence',{}).get('coverage',{}).get('complete',True)
                                         or any(item['status']!='complete' for item in payload.get('downloads',[])))
                         incomplete = incomplete or payload.get('semantic_extraction',{}).get('status','complete')!='complete' or payload.get('nlp_chunking',{}).get('status','complete')!='complete'
                         incomplete = incomplete or payload.get('tls',{}).get('status') == 'unavailable'
-                        incomplete = incomplete or payload.get('local_content_filter',{}).get('status','complete') != 'complete'
-                        incomplete = incomplete or any(payload.get(key,{}).get('status','complete')!='complete' for key in ('schema_inference','llm_tables'))
                         incomplete = incomplete or payload.get('crawler',{}).get('status','complete')!='complete'
                         incomplete = incomplete or payload.get('screenshot',{}).get('status','complete')!='complete'
                         incomplete = incomplete or payload.get('source_usable') is False
+                        incomplete = incomplete or not payload.get('original_response',{}).get('coverage',{}).get('complete',True)
+                        incomplete = incomplete or not payload.get('capture_actions',{}).get('coverage',{}).get('complete',True)
                         incomplete = incomplete or bool(payload.get('text_decoding',{}).get('replacement_characters'))
                         incomplete = incomplete or payload.get('javascript_execution',{}).get('success',True) is False or bool(payload.get('hook_failure'))
+                        incomplete = incomplete or not payload.get("extraction_validation", {}).get("complete", True)
                         scope = "pdf_pages" if payload["render_mode"] == "pdf" else "captured_dom" if payload["render_mode"] == "browser" else "response_html"
                         record = Record(source="web", kind="page", native_id=url, url=payload["final_url"], payload=payload,
                             coverage={"complete": not incomplete, "scope": scope, "depth": item["depth"],
@@ -953,7 +1087,7 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                         state["pending"].remove(item)
                         if incomplete:
                             state["failed"].append(item)
-                            reason = "pdf_page_budget" if payload.get("pdf_truncated") else 'dom_coverage_limit' if not payload.get('dom_coverage',{}).get('complete',True) else 'llm_extraction_partial' if payload.get('llm_extraction',{}).get('status','complete') != 'complete' else 'link_preview_partial' if payload.get('link_preview',{}).get('status','complete') != 'complete' else "request_budget"
+                            reason = "pdf_page_budget" if payload.get("pdf_truncated") else 'dom_coverage_limit' if not payload.get('dom_coverage',{}).get('complete',True) else 'link_preview_partial' if payload.get('link_preview',{}).get('status','complete') != 'complete' else "request_budget"
                             if payload.get('c4a_result',{}).get('success',True) is False:
                                 reason = 'c4a_' + payload['c4a_result']['status']
                             elif not payload.get('browser_evidence',{}).get('coverage',{}).get('complete',True):
@@ -964,10 +1098,6 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                                 reason = 'semantic_processing_partial'
                             elif payload.get('tls',{}).get('status') == 'unavailable':
                                 reason = 'tls_certificate_unavailable'
-                            elif payload.get('local_content_filter',{}).get('status','complete') != 'complete':
-                                reason = 'local_content_filter_partial'
-                            elif any(payload.get(key,{}).get('status','complete')!='complete' for key in ('schema_inference','llm_tables')):
-                                reason = 'local_structure_partial'
                             elif payload.get('javascript_execution',{}).get('success',True) is False or payload.get('hook_failure'):
                                 reason = 'browser_script_or_hook_partial'
                             elif payload.get('crawler',{}).get('status','complete')!='complete':
@@ -980,6 +1110,15 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                             elif payload.get('text_decoding',{}).get('replacement_characters'):
                                 reason = 'text_decoding_lossy'
                                 record.coverage['reason']=reason
+                            elif not payload.get('original_response',{}).get('coverage',{}).get('complete',True):
+                                reason='original_response_byte_budget'
+                                record.coverage['reason']=reason
+                            elif not payload.get("extraction_validation", {}).get("complete", True):
+                                reason = "required_fields_missing"
+                                record.coverage["reason"] = reason
+                            elif not payload.get('capture_actions',{}).get('coverage',{}).get('complete',True):
+                                reason='requested_content_unavailable'
+                                record.coverage['reason']=reason
                         elif url not in state["visited"]:
                             state["visited"].append(url)
                         if not session.budget.reason and payload.get('source_usable') is not False:
@@ -987,6 +1126,8 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                         elif session.budget.reason:
                             reason = session.budget.reason
                         reason = state.get("coverage_limit") or reason
+                        if not payload.get("article_pagination", {}).get("coverage", {}).get("complete", True):
+                            record.coverage.update(complete=False, reason=reason)
                         if adaptive:
                             await controlled(ctx,adaptive.observe(url,payload,source_complete=not incomplete))
                             await controlled(ctx,adaptive.rank_pending(state['pending']))
@@ -1033,7 +1174,7 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                 if adaptive_reason:
                     reason=reason or adaptive_reason
                     break
-    except (asyncio.CancelledError, JobControl, BudgetExceeded):
+    except (asyncio.CancelledError, JobControl, BudgetExceeded, CrawlAccessPaused):
         # Optional enrichment must not discard an acquired source when the
         # outer JobRunner deadline/cancel wins over capture's inner deadline.
         # Inner batch cleanup has already settled all capture tasks. Reload the

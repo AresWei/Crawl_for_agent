@@ -17,7 +17,7 @@ from urllib.parse import urlencode,urljoin
 from bs4 import BeautifulSoup
 
 from ..search.remote import challenge_reason
-from .schema_inference import infer_schema,validate_extract
+from .schema_validation import validate_extract
 
 
 PROFILES={
@@ -180,10 +180,9 @@ async def enrich_crawler(payload,config,*,context=None,identity_scope=None,model
                 section={'schema':schema,'records':records,'status':'complete' if diagnostic['success'] else 'partial',
                          'diagnostic':diagnostic,'records_origin':'deterministic_original_html_extraction','schema_origin':'explicit_user_schema'}
             else:
-                options={'selector_type':'css','query':'Google search source: extract '+query+'. Generate source selectors only; do not invent missing fields.',
-                    'target_json':target,'max_records':config['max_records'],'max_calls':6,'max_total_tokens':6144,
-                    'identity_scope':identity_scope,**config.get('schema_options',{})}
-                section=await infer_schema(html,url,options,context=context,model=model)
+                # Model-generated selectors were removed with the local model.
+                section={'schema':None,'records':[],'status':'partial','records_origin':None,
+                         'schema_origin':'explicit_schema_required','limits':['explicit_schema_required']}
             result['sections'][key]=section
             result['records'].extend({'section':key,**row} for row in section['records'])
             if section['status']!='complete':result['limits'].append(key+'_partial')

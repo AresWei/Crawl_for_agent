@@ -1,6 +1,6 @@
 # Source-derived from Crawl4AI 838869bdda93f25e6d50b3f50ae9577d9b19a586, crawl4ai/script/c4a_compile.py.
 # Copyright original Crawl4AI authors; see LICENSE.crawl4ai and ../NOTICE.
-# Modifications: Attribution header; normalized UTF-8 LF encoding; Use bounded subclass of source compiler; Replace cloud completion helper with explicit async shared local-model draft generation.
+# Modifications: Attribution header; normalized UTF-8 LF encoding; Use bounded subclass of source compiler; Cloud completion helper removed; script generation is unavailable.
 """
 Clean C4A-Script API with Result pattern
 No exceptions - always returns results
@@ -324,12 +324,8 @@ class C4ACompiler:
 
     @staticmethod
     async def generate_script(html, query=None, mode="c4a", *, ctx, **kwargs):
-        """Local-only async generation, using the product-owned model lifecycle.
-
-        Returns a draft only. Generation never executes browser actions.
-        """
-        from .generation import generate_script
-        return await generate_script(html, query, mode=mode, ctx=ctx, **kwargs)
+        """Script generation depended on the removed local model."""
+        raise ValueError('C4A script generation was removed with the local model; supply c4a_script explicitly')
 
 
 # Convenience functions for direct use

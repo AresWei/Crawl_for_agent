@@ -22,6 +22,44 @@ def normalize_url(value):
     return value
 
 
+def required_field_names(params):
+    schema = params.get("schema")
+    if "required_fields" in params:
+        names = params["required_fields"]
+        if not isinstance(schema, dict) or not schema or not isinstance(names, list) or any(
+                not isinstance(name, str) or not name.strip() for name in names):
+            raise ValueError("required_fields requires a schema and a list of field names")
+    else:
+        names = [field["name"] for field in (schema or {}).get("fields", [])
+                 if field.get("name") and field.get("required") is not False]
+    return list(dict.fromkeys(names))
+
+
+def _field_present(value, path):
+    if isinstance(value, list):
+        return any(_field_present(item, path) for item in value)
+    if not path:
+        return value not in (None, "", {}) and (not isinstance(value, str) or bool(value.strip()))
+    if not isinstance(value, dict):
+        return False
+    if path in value:
+        return _field_present(value[path], "")
+    head, separator, tail = path.partition(".")
+    return bool(separator) and _field_present(value.get(head), tail)
+
+
+def missing_required_fields(record, fields):
+    return [field for field in fields if not _field_present(record, field)]
+
+
+def extraction_coverage(records, fields):
+    rows = [{"index": index, "missing_fields": missing_required_fields(record, fields)}
+            for index, record in enumerate(records, 1)]
+    complete_rows = sum(not row["missing_fields"] for row in rows)
+    return {"required_fields": fields, "rows": rows, "total_rows": len(rows), "complete_rows": complete_rows,
+            "complete": bool(rows) and complete_rows == len(rows)}
+
+
 def extract_document(document, url, params):
     soup = BeautifulSoup(document, "lxml")
     title = soup.title.get_text(" ", strip=True) if soup.title else ""

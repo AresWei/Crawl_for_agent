@@ -34,7 +34,8 @@ async def export_remote(context):
         count, projected, envelope_only = metadata["delivered"], metadata["projected"], metadata["envelope_only"]
     else:
         manifest = await settled_work(freeze, context.store, params["source_job_id"], snapshot,
-            params.get("max_records", 100000), params.get("max_bytes", 268435456))
+            params.get("max_records", 100000), params.get("max_bytes", 268435456),
+            params.get("source_records_revision"))
         count = projected = envelope_only = 0
         metadata = {"target": public_target, "snapshot": await settled_work(artifact, snapshot, "application/x-ndjson"),
                     "manifest": manifest, "delivered": 0, "projected": 0, "envelope_only": 0}

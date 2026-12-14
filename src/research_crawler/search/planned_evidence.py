@@ -11,7 +11,8 @@ import json
 import re
 
 from ..core.sessions import controlled
-from ..web.local_content_filter import _model_identity
+from ..intelligence.model_types import model_cache_identity as _model_identity
+from .full_evidence import EvidenceIntegrityError
 from .source_selection import select_excerpt
 
 
@@ -159,9 +160,14 @@ async def enrich_planned_evidence(context, model, sources, question, query):
         return fallback(plan['reason'], model_used=True, query_plan=plan)
     selected = await context.checkpoint('discovery_planned_evidence')
     if selected and selected['exhausted'] and selected['metadata'].get('input_key') == input_key:
-        summary = selected['metadata']['summary']
-        for item in summary['evidence']:
-            _verify_span(item, versions[(item['record_key'], item['content_hash'])])
+        try:
+            summary = selected['metadata']['summary']
+            for item in summary['evidence']:
+                _verify_span(item, versions[(item['record_key'], item['content_hash'])])
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            if context.params.get('answer_backend') == 'codex':
+                raise EvidenceIntegrityError('Saved planned passage could not be verified') from exc
+            raise
         return summary
 
     output = [dict(item) for item in originals]

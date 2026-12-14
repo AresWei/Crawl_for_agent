@@ -24,14 +24,10 @@ def migrate(root=None):
             end = body.index('\n\n# Convenience functions', start)
             body = body[:start] + '''    @staticmethod
     async def generate_script(html, query=None, mode="c4a", *, ctx, **kwargs):
-        """Local-only async generation, using the product-owned model lifecycle.
-
-        Returns a draft only. Generation never executes browser actions.
-        """
-        from .generation import generate_script
-        return await generate_script(html, query, mode=mode, ctx=ctx, **kwargs)
+        """Script generation depended on the removed local model."""
+        raise ValueError('C4A script generation was removed with the local model; supply c4a_script explicitly')
 ''' + body[end:]
-            changes += ['Use bounded subclass of source compiler', 'Replace cloud completion helper with explicit async shared local-model draft generation']
+            changes += ['Use bounded subclass of source compiler', 'Cloud completion helper removed; script generation is unavailable']
         header = f'# Source-derived from Crawl4AI {COMMIT}, crawl4ai/script/{name}.\n# Copyright original Crawl4AI authors; see LICENSE.crawl4ai and ../NOTICE.\n# Modifications: {"; ".join(changes)}.\n'
         output = destination / name
         output.write_bytes((header + body).encode('utf-8'))

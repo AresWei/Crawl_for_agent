@@ -32,7 +32,7 @@
       "source": "upstream/crawl4ai/crawl4ai-838869bdda93f25e6d50b3f50ae9577d9b19a586/crawl4ai/script/c4a_compile.py",
       "destination": "src/research_crawler/web/c4a/c4a_compile.py",
       "source_sha256": "7a8cc94825e85fcb5a4d1d951eae7acb70f4fd38dc78fd45df63a92b03ea4265",
-      "destination_sha256": "469869d610da27ded533ec7e99c50befb8b160ec1d5f38b54ec1f18e9c64362d",
+      "destination_sha256": "19af59a5e8d893d6082393e0168448ce9627d417330024780fbabbd802752882",
       "changes": [
         "Attribution header; normalized UTF-8 LF encoding",
         "Use bounded subclass of source compiler",

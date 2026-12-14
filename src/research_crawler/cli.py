@@ -32,6 +32,7 @@ def main() -> None:
     resume = commands.add_parser("resume", help="Resume an existing task without changing its sources or identity")
     resume.add_argument("id")
     resume.add_argument("--max-items", type=int, help="Explicitly increase a stopped platform task's cumulative record limit (1..1000)")
+    resume.add_argument("--confirm-access", action="store_true", help="Confirm that the site has restored authorised access")
     targets = commands.add_parser('export-target', help='Manage private named database export targets')
     targets.add_argument('action', choices=['list', 'save', 'delete'])
     targets.add_argument('--name')
@@ -109,7 +110,7 @@ def main() -> None:
             job = store.job(args.id)
             if job["kind"] not in runner.handlers:
                 parser.error("Task handler unavailable")
-            store.resume_job(args.id, max_items=args.max_items, expected_status=job["status"])
+            store.resume_job(args.id, max_items=args.max_items, expected_status=job["status"], confirm_access=args.confirm_access)
             result = asyncio.run(runner.run(args.id))
         except (ValueError, KeyError, StateConflict) as error:
             parser.error(str(error) if not isinstance(error, KeyError) else "Task not found")
@@ -148,14 +149,8 @@ def main() -> None:
     if args.command == "status":
         from .service import build_runner, codex_model_health
         runner, modules = build_runner(store, paths)
-        from .intelligence.local_model import LocalModelClient
-
-        async def model_health():
-            async with LocalModelClient(paths.root, timeout=3) as model:
-                local, codex = await asyncio.gather(model.health(),codex_model_health(paths.root))
-                return local, codex
-
-        local_health, codex_health = asyncio.run(model_health())
+        local_health = {"available": False, "status": "removed"}
+        codex_health = asyncio.run(codex_model_health(paths.root))
         from .core.model_profiles import ModelProfileStore
         api_profiles = ModelProfileStore(paths.root).list()
         output = {"version": __version__, "root": str(paths.root), "database": str(paths.database),

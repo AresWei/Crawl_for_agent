@@ -64,9 +64,11 @@ class AccountPoolStore:
             return bytes.fromhex(read_private(path)["key"])
 
     def _snapshot(self, platform, account, proxy_id):
+        from .collection_identity import require_collection_account, reject_protected_account
+        reject_protected_account(account)
         accounts = AccountStore(self.paths)
         with accounts._locked(self.paths.profile(platform, account)):
-            info = accounts.info(platform, account)
+            info = require_collection_account(self.paths, platform, account)
             if info["status"] in {"not_logged_in", "revoked", "auth_required"}:
                 raise NeedsLogin(platform, account)
             state = accounts.state(platform, account, required=True)
@@ -312,6 +314,8 @@ async def pooled_identity(context, platform):
         context._pool_identity = private
         context.resources.callback(lambda: context.__dict__.pop("_pool_identity", None))
         context.params.update(account=receipt["account"], proxy_id=receipt["proxy_id"])
+        from .collection_identity import bind_collection_identity
+        await bind_collection_identity(context, platform, receipt["account"], proxy_id=receipt["proxy_id"])
         yield receipt
         if getattr(context, "_pool_outcome", None) == "partial":
             outcome = "partial"

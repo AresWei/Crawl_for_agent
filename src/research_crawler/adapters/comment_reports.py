@@ -14,24 +14,23 @@ from playwright.async_api import Error as BrowserError
 from ..analysis.comments import (ANNOTATION_SCHEMA, LABEL_VERSION, PROMPT_VERSION, RULE_VERSION,
     model_messages, redact_text, rule_annotation, safe_url, unknown_labels, validate_annotation)
 from ..analysis.reports import aggregate, report_document
-from ..analysis import comment_units
 from ..core.records import Record
 from ..core.sessions import controlled, open_browser
-from ..intelligence.local_model import LocalModelClient, ModelCompletion
+from ..intelligence.model_types import ModelCompletion
 from ..intelligence.text_client import text_client
 
 CAPABILITIES = {"implemented": ["comment_emotion_intent_stance_aspect", "resumable_annotation",
     "deterministic_counts", "evidence_markdown_html_pdf"], "label_version": LABEL_VERSION,
-    "paid_fallback": False, "modes": ["local_model", "rules"], "answer_backends": ["local", "codex"],
+    "paid_fallback": False, "modes": ["local_model", "rules"], "answer_backends": ["codex"], "default_mode": "rules",
     "limitations": ["Labels are interpretations, not verified facts.", "No population representativeness claim.",
                     "Rules use literal cues only; semantic accuracy is not automatically proven."]}
 
 _KEY = re.compile(r"[0-9a-f]{64}\Z")
 
 
-def _latest_rows(store, job_id: str, kind: str) -> list[dict]:
+def _latest_rows(store, job_id: str, kind: str, revision: str | None = None) -> list[dict]:
     """Latest observed version per record, deterministic tie break; bounded selection."""
-    with store.connection() as db:
+    with store.source_connection(job_id, revision) as db:
         rows = db.execute("""SELECT * FROM (
             SELECT o.record_key,o.content_hash,o.observed_at,o.url,o.coverage_json,r.native_id,r.source,
                    v.payload_json,v.source_date,v.source_date_field,
@@ -63,7 +62,7 @@ def _selection(context, maximum: int, text_maximum: int) -> tuple[list[dict], di
     if not isinstance(source_id, str) or not source_id or source_id == context.job_id:
         raise ValueError("Supply a source comment job")
     source = context.store.job(source_id)
-    rows = _latest_rows(context.store, source_id, "comment")
+    rows = _latest_rows(context.store, source_id, "comment", context.params.get("source_records_revision"))
     keys = context.params.get("record_keys")
     if keys is not None:
         if not isinstance(keys, list) or not keys or len(keys) > 1000 or any(not isinstance(key, str) or not _KEY.fullmatch(key) for key in keys):
@@ -121,7 +120,7 @@ def complete_mixed_quote_context(labels, evidence):
     return labels, contexts
 
 
-def _annotation_record(context, evidence, labels, mode, status, reason, completion=None, *, stages=None, batch=None):
+def _annotation_record(context, evidence, labels, mode, status, reason, completion=None, *, batch=None):
     contexts = {}
     if status == 'valid':
         labels, contexts = complete_mixed_quote_context(labels, evidence)
@@ -141,12 +140,6 @@ def _annotation_record(context, evidence, labels, mode, status, reason, completi
                    account_quota_used=bool(completion) and backend == 'codex', api_key_used=False)
     if batch is not None:
         payload.update(batch_provenance=batch, usage_scope='batch_charged_once_at_first_item')
-    if stages is not None:
-        payload.update(method_version=comment_units.VERSION, analysis_pipeline="evidence_first",
-                       analysis_stages=stages)
-        payload["usage"] = {name: sum(stage.get("usage", {}).get(name, 0) for stage in stages)
-                            for name in ("prompt_tokens", "completion_tokens", "total_tokens")}
-        payload["latency_ms"] = sum(stage.get("latency_ms", 0) for stage in stages)
     return Record("comment_analysis", "comment_annotation", f"{context.job_id}:{evidence['record_key']}", evidence["url"], payload,
         coverage={"generated": True, "source_record_key": evidence["record_key"], "source_content_hash": evidence["content_hash"],
                   "schema_and_quotes_validated": status == "valid", "interpretation_not_fact": True})
@@ -216,51 +209,6 @@ async def _codex_batch(context, model, snapshot, indices, target, revision):
     return result
 
 
-async def _evidence_first(context, model, evidence, target, stages):
-    """Persist valid extraction so explicit resume does not repeat stage one."""
-    stream = "comments.units:" + evidence["record_key"]
-    saved = await context.checkpoint(stream)
-    if saved:
-        first = saved["metadata"]
-        if (first["version"] != comment_units.VERSION or first["source_hash"] != evidence["content_hash"]
-                or first["text_sha256"] != hashlib.sha256(evidence["text"].encode()).hexdigest()):
-            raise ValueError("Pinned comment extraction changed")
-        receipt = dict(first["receipt"], reused=True)
-        extracted = comment_units.validate_units(receipt["raw_output"], evidence["text"])
-        stages.append(receipt)
-    else:
-        completion = await controlled(context, model.complete(comment_units.extraction_messages(evidence["text"]),
-            max_tokens=1024, temperature=0, response_format=comment_units.UNIT_SCHEMA))
-        receipt = {"stage": "extract", "version": comment_units.VERSION, "raw_output": completion.text,
-                   "model": completion.model, "usage": completion.usage, "latency_ms": completion.latency_ms,
-                   "finish_reason": completion.finish_reason, "reused": False}
-        stages.append(receipt)
-        if not _completion_finished(context, completion):
-            raise ValueError("Incomplete extraction")
-        extracted = comment_units.validate_units(completion.text, evidence["text"])
-        if not extracted["complete"]:
-            raise ValueError("Incomplete extraction coverage")
-        receipt["extracted"] = extracted
-        await context.commit_page(stream, [], next_cursor=None, exhausted=True,
-            metadata={"version": comment_units.VERSION, "source_hash": evidence["content_hash"],
-                      "text_sha256": hashlib.sha256(evidence["text"].encode()).hexdigest(), "receipt": receipt})
-    await context.check_control()
-    completion = await controlled(context, model.complete(
-        comment_units.classification_messages(evidence["text"], target, extracted),
-        max_tokens=640, temperature=0, response_format=comment_units.CLASSIFICATION_SCHEMA))
-    receipt = {"stage": "classify", "version": comment_units.VERSION, "raw_output": completion.text,
-               "model": completion.model, "usage": completion.usage, "latency_ms": completion.latency_ms,
-               "finish_reason": completion.finish_reason, "reused": False}
-    stages.append(receipt)
-    if not _completion_finished(context, completion):
-        raise ValueError("Incomplete classification")
-    selected = comment_units.validate_classification(completion.text, evidence["text"], target, extracted)
-    receipt["selection"] = selected
-    if not selected["complete"]:
-        raise ValueError("Incomplete classification coverage")
-    return selected["labels"], completion
-
-
 def _summary(context, coverage, failed, pending, processed):
     rows = _latest_rows(context.store, context.job_id, "comment_annotation")
     annotations = [json.loads(row["payload_json"]) for row in rows]
@@ -273,15 +221,22 @@ def _summary(context, coverage, failed, pending, processed):
             "semantic_accuracy_automatically_proven": False, "interpretation_not_fact": True}
 
 
-async def analyze_comments(context, *, model_factory=LocalModelClient):
+async def analyze_comments(context, *, model_factory=None):
     params = context.params
+    # Persisted legacy jobs without a mode were local-model jobs; new jobs pin
+    # mode at creation (default rules). "local" is the no-model checkpoint marker.
     mode = params.get("mode", "local_model")
-    backend = params.get('answer_backend', 'local')
-    if backend not in {'local', 'codex'} or (mode == 'rules' and backend != 'local'):
-        raise ValueError('answer_backend must be local or codex for model annotations')
+    if mode == 'rules':
+        if params.get('answer_backend', 'local') != 'local':
+            raise ValueError('Rule annotations do not use a model backend')
+        backend = 'local'
+    else:
+        backend = params.get('answer_backend', 'local')
+        if backend != 'codex':
+            raise ValueError('Model comment annotations require answer_backend=codex; the local model was removed')
     pipeline = params.get("analysis_pipeline", "single_pass")
-    if pipeline not in {"single_pass", "evidence_first"} or (pipeline == "evidence_first" and mode != "local_model"):
-        raise ValueError("Invalid comment analysis pipeline")
+    if pipeline != "single_pass":
+        raise ValueError("Only the single_pass comment pipeline is available; evidence_first was a removed local-model experiment")
     maximum, batch_size, text_maximum = int(params.get("max_comments", 100)), int(params.get("batch_size", 3 if backend == 'codex' else 1)), int(params.get("max_text_chars", 1000))
     target = params.get("stance_target", "")
     if mode not in {"local_model", "rules"} or not 1 <= maximum <= 1000 or not 1 <= batch_size <= 3 or not 100 <= text_maximum <= 1600:
@@ -324,19 +279,18 @@ async def analyze_comments(context, *, model_factory=LocalModelClient):
         records = []
         batch_results = {}
         batch_indices = plan[begin:begin + batch_size]
-        if backend == 'codex' and pipeline == 'single_pass':
+        if backend == 'codex':
             eligible = [index for index in batch_indices if not snapshot[index]['credentials_redacted']
                         and not snapshot[index]['text_truncated'] and snapshot[index]['text'].strip()]
             if eligible:
                 if model is None:
-                    client = text_client(context.paths.root, backend) if model_factory is LocalModelClient else model_factory(context.paths.root)
+                    client = model_factory(context.paths.root) if model_factory else text_client(context.paths.root, backend)
                     model = await context.resources.enter_async_context(client)
                 batch_results = await _codex_batch(context, model, snapshot, eligible, target, checkpoint['revision'])
         for index in plan[begin:begin + batch_size]:
             await context.check_control()
             evidence = snapshot[index]
             labels, completion = unknown_labels(), None
-            stages = [] if pipeline == "evidence_first" else None
             batch = None
             status, reason = "valid", None
             if evidence["credentials_redacted"] or evidence["text_truncated"] or not evidence["text"].strip():
@@ -346,29 +300,22 @@ async def analyze_comments(context, *, model_factory=LocalModelClient):
                 labels = rule_annotation(evidence["text"])
             else:
                 if model is None:
-                    client = text_client(context.paths.root, backend) if model_factory is LocalModelClient else model_factory(context.paths.root)
+                    client = model_factory(context.paths.root) if model_factory else text_client(context.paths.root, backend)
                     model = await context.resources.enter_async_context(client)
                 try:
-                    if pipeline == "evidence_first":
-                        labels, completion = await _evidence_first(context, model, evidence, target, stages)
-                    else:
-                        if backend == 'codex':
-                            completion, batch = batch_results['c' + str(index)]
-                        else:
-                            completion = await controlled(context, model.complete(model_messages(evidence["text"], target),
-                                max_tokens=640, temperature=0, response_format=ANNOTATION_SCHEMA))
-                        if not _completion_finished(context, completion):
-                            raise ValueError("Incomplete model output")
-                        labels = validate_annotation(completion.text, evidence["text"], target)
-                except (ValueError, TypeError):
-                    status, reason = "invalid", "invalid_or_incomplete_evidence_pipeline" if stages is not None else "invalid_or_truncated_model_output"
+                    completion, batch = batch_results['c' + str(index)]
+                    if not _completion_finished(context, completion):
+                        raise ValueError("Incomplete model output")
+                    labels = validate_annotation(completion.text, evidence["text"], target)
+                except (ValueError, TypeError, KeyError):
+                    status, reason = "invalid", "invalid_or_truncated_model_output"
             if status != "valid":
                 failed.add(index)
             else:
                 failed.discard(index)
                 if any(labels[name]["label"] == "unknown" for name in ("emotion", "intent", "stance")):
                     reason = "insufficient_evidence_or_context"
-            records.append(_annotation_record(context, evidence, labels, mode, status, reason, completion, stages=stages, batch=batch))
+            records.append(_annotation_record(context, evidence, labels, mode, status, reason, completion, batch=batch))
             start = max(start, index + 1)
         checkpoint = await context.commit_page("comments.analyze", records,
             next_cursor={"next_index": start, "retry_indices": sorted(failed)}, exhausted=False,
@@ -430,7 +377,8 @@ async def build_report(context, *, pdf_printer=_print_pdf):
         source_status = checkpoint["metadata"]["source_status"]
         files = checkpoint["metadata"].get("files", [])
     else:
-        rows = await asyncio.to_thread(_latest_rows, context.store, source_id, "comment_annotation")
+        rows = await asyncio.to_thread(_latest_rows, context.store, source_id, "comment_annotation",
+            params.get("source_records_revision"))
         annotations = [json.loads(row["payload_json"]) for row in rows]
         if not annotations:
             raise ValueError("The annotation job contains no reportable evidence")

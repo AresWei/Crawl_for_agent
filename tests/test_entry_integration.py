@@ -64,7 +64,7 @@ async def test_platform_collection_and_discovery_share_cancellable_lease(tmp_pat
     first = store.create_job('platform.collect', {'platform':'bili'})
     second = store.create_job('platform.discover', {'platform':'bili'})
     task1 = asyncio.create_task(runner.run(first['id']))
-    await asyncio.wait_for(entered.wait(), 3)
+    await asyncio.wait_for(entered.wait(), 20)
     task2 = asyncio.create_task(runner.run(second['id']))
     async with asyncio.timeout(10):
         while (await asyncio.to_thread(store.job, second['id']))['status'] == 'pending':

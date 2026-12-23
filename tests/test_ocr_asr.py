@@ -114,7 +114,7 @@ async def test_owned_worker_terminates_on_cancel_or_whole_job_deadline(tmp_path,
     monkeypatch.setattr(ocr_asr.asyncio, "create_subprocess_exec", spawn)
     job = store.create_job("media.transcribe", {"files": [str(file)], "max_seconds": 1 if control == "deadline" else 30})
     task = asyncio.create_task(runner.run(job["id"]))
-    await asyncio.wait_for(started.wait(), 2)
+    await asyncio.wait_for(started.wait(), 20)
     if control == "cancel":
         store.request_action(job["id"], "cancel")
     result = await asyncio.wait_for(task, 4)

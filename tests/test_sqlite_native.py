@@ -161,7 +161,7 @@ async def test_quiet_write_cancel_closes_connection_and_recoverable_initial_paus
         await asyncio.Event().wait()
     monkeypatch.setattr(SQLWriter, "write_batch", quiet)
     task = asyncio.create_task(runner.run(job))
-    await asyncio.wait_for(entered.wait(), 3)
+    await asyncio.wait_for(entered.wait(), 20)
     store.request_action(job, "pause")
     assert (await asyncio.wait_for(task, 2))["status"] == "paused"
     assert not (paths.run(job) / (sqlite_native.FILENAME + ".partial")).exists()

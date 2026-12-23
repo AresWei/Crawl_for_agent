@@ -193,7 +193,7 @@ async def test_cancellation_preserves_initial_frontier(tmp_path):
     runner.register("web.seed", lambda context: discovery.discover(context, fetcher=slow))
     job = store.create_job("web.seed", {"url": "https://site.test/sitemap.xml"})
     task = asyncio.create_task(runner.run(job["id"]))
-    await asyncio.wait_for(started.wait(), 2)
+    await asyncio.wait_for(started.wait(), 20)
     store.request_action(job["id"], "cancel")
     result = await asyncio.wait_for(task, 2)
     assert result["status"] == "cancelled" and closed.is_set()

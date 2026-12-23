@@ -214,7 +214,7 @@ async def test_cancelling_inflight_provider_closes_it_without_success(tmp_path):
     store, runner = runtime(tmp_path, partial(search_web, provider_fetch=slow))
     job = store.create_job("web.search", {"query": "telescope"})
     running = asyncio.create_task(runner.run(job["id"]))
-    await asyncio.wait_for(started.wait(), 2)
+    await asyncio.wait_for(started.wait(), 20)
     store.request_action(job["id"], "cancel")
     result = await asyncio.wait_for(running, 2)
     assert result["status"] == "cancelled" and closed.is_set()

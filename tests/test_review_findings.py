@@ -1,9 +1,15 @@
 """Regressions from the second independent review of the merged branch."""
 import asyncio
+import gzip
 import hashlib
 import json
+import socket
+import subprocess
+import sys
 import time
+import zlib
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -161,3 +167,132 @@ async def test_agent_tools_separate_waiting_from_the_task_budget(monkeypatch):
     assert sent[0][1]["proxy_id"] == "home" and "proxy_id" not in sent[1][1]
     listed = await server.call_tool("list_jobs", {"limit": 2})
     assert "telescope" in str(listed) and "dispatch" not in str(listed)
+
+
+async def test_local_names_are_refused_behind_a_proxy(tmp_path):
+    from research_crawler.core.crawl_safety import guard_network_scope
+    from research_crawler.core.errors import BlockedAddress
+
+    def task(**params):
+        return SimpleNamespace(params={"proxy_id": "home", **params}, kind="web.collect", paths=AppPaths.discover(tmp_path))
+    for host in ("intranet", "router.lan", "nas.local"):
+        with pytest.raises(BlockedAddress):
+            await guard_network_scope(task(urls=[f"http://{host}/"], network_scope="public"), f"http://{host}/")
+        with pytest.raises(BlockedAddress):
+            await guard_network_scope(task(urls=["https://site.test/"]), f"http://{host}/")
+        await guard_network_scope(task(urls=[f"http://{host}/"]), f"http://{host}/")
+    await guard_network_scope(task(urls=["https://site.test/"], network_scope="public"), "https://site.test/")
+
+
+async def test_a_redirect_cannot_close_another_site_for_later_tasks(tmp_path):
+    from research_crawler.core.crawl_safety import CrawlAccessPaused, before_crawl_request, isolate_sites, pause_for_access
+    _, store, _ = runtime(tmp_path)
+
+    def task(url):
+        found = SimpleNamespace(params={"urls": [url], "proxy_id": "home"}, kind="web.collect", store=store,
+                                paths=AppPaths.discover(tmp_path / "home"))
+        isolate_sites(found)
+        return found
+    hostile, normal = task("https://hostile.test/"), task("https://victim.test/")
+    for again in range(2):  # The refused site is left alone for the rest of the hostile task.
+        with pytest.raises(CrawlAccessPaused):
+            await (pause_for_access(hostile, "https://victim.test/deny", reason="access_denied", status=403) if not again
+                   else before_crawl_request(hostile, "https://victim.test/other"))
+    await before_crawl_request(normal, "https://victim.test/")
+    with pytest.raises(CrawlAccessPaused):
+        await pause_for_access(normal, "https://victim.test/deny", reason="access_denied", status=403)
+    with pytest.raises(CrawlAccessPaused):
+        await before_crawl_request(task("https://victim.test/"), "https://victim.test/")
+
+
+async def test_compressed_pages_are_whole_or_refused():
+    from research_crawler.core.errors import UnreadableEncoding
+    from research_crawler.core.sessions import UnpackedStream
+
+    async def unpack(data, coding="gzip", size=7):
+        async def parts():
+            for start in range(0, len(data), size):
+                yield data[start:start + size]
+        return b"".join([part async for part in UnpackedStream(parts(), coding, 10_000_000)])
+    page = bytes(range(256)) * 40
+    packed = gzip.compress(page)
+    assert await unpack(packed) == page and await unpack(packed + b"\0" * 20) == page
+    assert await unpack(packed + gzip.compress(b"second"), size=100_000) == page + b"second"
+    assert await unpack(packed + gzip.compress(b"second"), size=len(packed)) == page + b"second"
+    raw = zlib.compressobj(wbits=-15)
+    assert await unpack(raw.compress(page) + raw.flush(), "deflate") == page
+    assert await unpack(b"") == b""
+    with pytest.raises(UnreadableEncoding):
+        await unpack(packed[:-60])
+
+
+def test_library_search_reads_only_new_page_texts(tmp_path):
+    _, store, _ = runtime(tmp_path)
+    job = store.create_job("web.collect", {})
+    store.transition(job["id"], "running")
+    record = lambda name, **payload: Record("web", "page", name, f"https://x.test/{name}", payload, coverage={"complete": True})
+    store.commit_page(job["id"], "web", [
+        record("long", title="爬虫入门教程", markdown="从零开始。" * 400), record("short", title="日志", markdown="今天写爬虫。"),
+        record("cpp", title="Notes", markdown="Modern C++ templates explained at length. " * 5), record("c", title="Notes", markdown="C language"),
+        record("empty", html="<p></p>"), record("blocked", title="x", markdown="y", source_usable=False)],
+        next_cursor=None, exhausted=True, expected_revision=0)
+    search = LocalSearch(store)
+    assert search.search("爬虫")["results"][0]["title"] == "爬虫入门教程"
+    assert "C++" in search.search("C++")["results"][0]["excerpt"]
+    statements = []
+    with store.connection() as db:
+        db.set_trace_callback(statements.append)
+        assert search._refresh(db)["indexed_records"] == 4
+    assert not any("payload_json" in statement for statement in statements)
+
+
+@pytest.mark.parametrize("body, content_type", [
+    ('<meta charset="gbk"><p>望远镜观测结果</p>'.encode("gbk"), "text/html; charset=utf-8"),
+    ('<meta charset="gbk"><p>望远镜观测结果</p>'.encode(), "text/html")])
+def test_a_wrong_encoding_declaration_is_corrected(body, content_type):
+    decoded = decode_http_text(body, {"content-type": content_type})
+    assert "望远镜观测结果" in decoded.text and decoded.replacement_characters == 0
+    assert "wrong_charset_declaration" in decoded.warnings
+
+
+def test_a_page_the_parser_cut_off_says_so():
+    from research_crawler.web.document import extract_document
+    page = lambda depth: "<div>" * depth + "deep" + "</div>" * depth + "<p>after</p>"
+    assert "structure_truncated" not in extract_document(page(200), "https://x.test/", {})
+    result = extract_document(page(300), "https://x.test/", {})
+    assert result["structure_truncated"] and "after" not in result["markdown"]
+
+
+def test_an_ended_task_cannot_be_cancelled_out_of_reach(tmp_path):
+    paths, store, runner = runtime(tmp_path)
+    job = store.create_job("web.collect", {"urls": ["https://x.test"]})["id"]
+    store.transition(job, "running")
+    store.transition(job, "partial", expected="running")
+    with TestClient(create_app(paths.root, runner_override=runner), base_url="http://127.0.0.1") as client:
+        client.headers["X-Research-Token"] = (paths.root / "state/api-token").read_text()
+        assert client.post(f"/api/jobs/{job}/cancel").status_code == 409
+    assert store.job(job)["status"] == "partial"
+
+
+def test_a_second_copy_that_cannot_start_leaves_the_port_protected(tmp_path):
+    with socket.socket() as busy:
+        busy.bind(("127.0.0.1", 0))
+        busy.listen()
+        (tmp_path / "state").mkdir()
+        (tmp_path / "state/service-port").write_text("9201")
+        port = str(busy.getsockname()[1])
+        run = subprocess.run([sys.executable, "-m", "research_crawler.cli", "--home", str(tmp_path), "serve", "--port", port],
+                             capture_output=True, text=True, timeout=60)
+    assert run.returncode == 2 and "already in use" in run.stderr
+    assert (tmp_path / "state/service-port").read_text() == "9201"
+
+
+def test_fixed_notes_follow_the_language_of_the_question():
+    from research_crawler.intelligence.grounded_answer import render_public_grounded_limits
+    assert "evidence is not enough" in render_public_grounded_limits({"insufficient": True}, "Why does it cancel?")
+    assert "现有证据不足" in render_public_grounded_limits({"insufficient": True}, "为什么会取消？")
+
+
+def test_one_odd_character_does_not_stop_an_excel_export():
+    from research_crawler.exports.writers import _NOT_XML
+    assert _NOT_XML.search("a\uffff") and _NOT_XML.search("a\ud800") and not _NOT_XML.search("普通 text 😀")

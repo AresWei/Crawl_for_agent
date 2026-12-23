@@ -9,7 +9,7 @@ PLATFORMS = {"xhs": ("小红书", "xiaohongshu"), "dy": ("抖音", "douyin"),
 
 def module_for(platform):
     if platform not in PLATFORMS:
-        raise ValueError("Unknown platform")
+        raise ValueError("Unknown platform; use xhs, dy, ks, bili, wb, tieba or zhihu")
     return import_module("." + PLATFORMS[platform][1], __name__)
 
 

@@ -527,7 +527,7 @@ function renderJobActions(view,{summary,hold,waiting,manual,identityNote}){
       const button=node('button','导出到数据库');button.addEventListener('click',async()=>{try{const job=await api('jobs',{method:'POST',body:JSON.stringify({kind:'export.remote',params:sourceParams(id,{target_name:target.value})})});await followJob(view,job.id);}catch(error){message(error.message,true);}});
       actions.append(target,button);
     }
-    const allowed=data.job.status==='running'?['pause','cancel']:['pending','partial','paused','interrupted','failed','auth_required'].includes(data.job.status)?['resume','cancel']:[];
+    const allowed=data.job.status==='running'?['pause','cancel']:['partial','failed'].includes(data.job.status)?['resume']:['pending','paused','interrupted','auth_required'].includes(data.job.status)?['resume','cancel']:[];
     const itemLimit=data.resume_limits?.max_items;
     if(data.waiting_for_login)allowed.unshift('confirm-login');
     for(const action of allowed){

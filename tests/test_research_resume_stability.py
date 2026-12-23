@@ -91,8 +91,8 @@ async def test_post_model_budget_check_keeps_verified_claims_but_forces_partial(
     assert result['status']=='partial'
     assert result['summary']['answer_status']=='budget_exceeded'
     assert result['summary']['claims'] and result['summary']['exact_support_quotes_validated']
-    assert '已核对的部分回答' in result['summary']['limits']
-    assert '未发布' not in result['summary']['limits']
+    assert 'part already checked' in result['summary']['limits']  # In the language of the question.
+    assert 'no model conclusion' not in result['summary']['limits']
 
 
 @pytest.mark.asyncio

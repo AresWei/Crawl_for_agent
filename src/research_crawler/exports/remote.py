@@ -83,6 +83,8 @@ class RemoteTargetStore:
         return self.public(value)
 
     def get(self, name):
+        if not self._path(name).is_file():
+            raise ValueError("No database target is saved under this target_name; see research-crawler export-target")
         return read_private(self._path(name))
 
     def list(self):

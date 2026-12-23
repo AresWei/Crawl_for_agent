@@ -521,7 +521,7 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
                 job = await asyncio.to_thread(store.job, job_id)
                 if job_id in active:
                     raise HTTPException(409, "Task is already active")
-                if len(active) >= 2:
+                if job["kind"] not in LIBRARY_KINDS and len(active.keys() - library) >= 2:
                     raise HTTPException(429, "Worker capacity reached")
                 if job["kind"] not in runner.handlers:
                     raise HTTPException(422, "Task handler unavailable")
@@ -536,6 +536,8 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
             job = await asyncio.to_thread(store.job, job_id)
             if job["status"] == "running":
                 await asyncio.to_thread(store.request_action, job_id, action)
+            elif action == "cancel" and job["status"] in {"partial", "failed"}:
+                raise HTTPException(409, "This task has already ended; what it saved is kept and it can be resumed")
             elif action == "cancel":
                 await asyncio.to_thread(store.transition, job_id, "cancelled", expected=job["status"])
             else:

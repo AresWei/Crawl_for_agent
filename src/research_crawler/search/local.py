@@ -102,29 +102,30 @@ class LocalSearch:
             db.commit()
         existing = {row["record_key"]: row["content_hash"] for row in db.execute(
             "SELECT record_key,content_hash FROM search_local_docs")}
-        rows = db.execute(f"""SELECT * FROM (
-            SELECT v.record_key,v.content_hash,v.payload_json,
+        # Compare names and hashes first: page texts are read only for records that are new or changed.
+        latest = {row["record_key"]: row["content_hash"] for row in db.execute(f"""SELECT record_key,content_hash FROM (
+            SELECT v.record_key,v.content_hash,
                 ROW_NUMBER() OVER (PARTITION BY v.record_key
                     ORDER BY v.last_seen DESC,v.rowid DESC) AS position
             FROM record_versions v JOIN records r ON r.key=v.record_key
             WHERE {SOURCE_FILTER_SQL}
-        ) WHERE position=1""", SOURCE_FILTER_ARGS).fetchall()
-        indexed = changed = size = 0
-        keep, batch = set(), []
-        for row in rows:
-            payload = json.loads(row["payload_json"])
+        ) WHERE position=1""", SOURCE_FILTER_ARGS)}
+        changed = size = 0
+        batch, skipped = [], []
+        for key, digest in latest.items():
+            if existing.get(key) == digest:
+                continue
+            payload = json.loads(db.execute("SELECT payload_json FROM record_versions WHERE record_key=? AND content_hash=?",
+                                            (key, digest)).fetchone()[0])
             # A newer captured challenge must remove any older indexed version,
             # while the original observation remains available for inspection.
             if payload.get('source_usable') is False or payload.get('blocking',{}).get('exclude_from_answers') is True:
+                skipped.append((key, digest))
                 continue
             fields = {name: payload[name] for name in TEXT_FIELDS
                       if isinstance(payload.get(name), str) and payload[name].strip()}
             if not fields:
-                continue
-            key, digest = row["record_key"], row["content_hash"]
-            keep.add(key)
-            indexed += 1
-            if existing.get(key) == digest:
+                skipped.append((key, digest))
                 continue
             title = fields.get("title", "")
             body = "\n".join(value for name, value in fields.items() if name != "title")
@@ -135,13 +136,17 @@ class LocalSearch:
                 self._write(db, batch)
                 batch, size = [], 0
         self._write(db, batch)
-        stale = existing.keys() - keep
-        if stale:
+        stale = existing.keys() - latest.keys()
+        if stale or skipped:
             db.execute("BEGIN IMMEDIATE")
             for key in stale:
                 self._remove(db, key)
+            for key, digest in skipped:  # Remember records without usable text, so that they are not read again.
+                self._remove(db, key)
+                db.execute("INSERT INTO search_local_docs VALUES(?,?,0)", (key, digest))
             db.commit()
-            changed += len(stale)
+            changed += len(stale) + sum(key in existing for key, _ in skipped)
+        indexed = db.execute("SELECT count(*) FROM search_local_docs WHERE doc_id>0").fetchone()[0]
         return {"indexed_records": indexed, "updated_records": changed,
                 "version_policy": "latest_observed", "fields": list(TEXT_FIELDS)}
 
@@ -203,7 +208,7 @@ class LocalSearch:
         terms = query.split()
         with self.store.connection() as db:
             index = self._refresh(db)
-            rows = self._ranked(db, _all_terms(terms), limit)
+            rows = self._ranked(db, _all_terms(terms), limit, terms)
             matches = [(row, "fts5", terms) for row in rows]
             # A literal scan also covers single characters and word fragments, without LIKE wildcards.
             if len(matches) < limit:
@@ -240,12 +245,16 @@ class LocalSearch:
         return result
 
     @staticmethod
-    def _ranked(db, expression: str, limit: int) -> list:
+    def _ranked(db, expression: str, limit: int, literal: list[str] | None = None) -> list:
+        """Every word in the title first, then every word exactly as typed ("C++" is not "C"), then relevance."""
         if not expression:
             return []
-        # A match in the title counts five times as much as one in the body.
-        return list(db.execute("""SELECT * FROM search_local_fts WHERE search_local_fts MATCH ?
-            ORDER BY bm25(search_local_fts,0,0,0,5,1,5,1),record_key LIMIT ?""", (expression, limit)))
+        order, params = "", [expression]
+        for text in ("title", "title || char(10) || body") if literal else ():
+            order += " AND ".join(f"instr(lower({text}),lower(?)) > 0" for _ in literal) + " DESC,"
+            params += literal
+        return list(db.execute(f"""SELECT * FROM search_local_fts WHERE search_local_fts MATCH ?
+            ORDER BY {order} bm25(search_local_fts,0,0,0,5,1,5,1),record_key LIMIT ?""", (*params, limit)))
 
 
 def extractive_answer(search: dict) -> dict:

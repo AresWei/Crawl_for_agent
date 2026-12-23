@@ -24,6 +24,7 @@ Users can choose their agent tool's supported subscription or API connection, or
 
 ```bash
 research-crawler collect https://example.com --max-pages 1
+research-crawler collect https://example.com --max-pages 20 --max-depth 1   # also follow its links, one step deep
 ```
 
 With the Windows project scripts, write `.\scripts\research.ps1` instead of `research-crawler` in every command on this page.
@@ -136,9 +137,9 @@ research-crawler run export.records --params-file export.json
 {"source_job_id": "TASK_ID", "formats": ["csv", "excel"]}
 ```
 
-The files are written under `runs/` and listed in the export task's records; the workbench offers them for download. `export.remote` writes to a database you saved first with `research-crawler export-target save --name NAME --backend postgresql` (also `mysql`, `mongodb`), which asks for the connection address without showing it; its parameters are `source_job_id` and `target_name`.
+The files are written under `runs/` and listed in the export task's records; the workbench offers them for download. `export.remote` writes to a database you saved first with `research-crawler export-target save --name NAME --backend postgresql` (also `mysql`, or `mongodb` with `--database DATABASE`), which asks for the connection address without showing it; its parameters are `source_job_id` and `target_name`.
 
-文件写在 `runs/` 下面，导出任务的记录里有清单，也可以在工作台下载。`export.remote` 写入数据库：先用 `research-crawler export-target save --name 名称 --backend postgresql`（或 `mysql`、`mongodb`）保存连接地址，输入时不显示，再用 `source_job_id` 和 `target_name` 提交任务。
+文件写在 `runs/` 下面，导出任务的记录里有清单，也可以在工作台下载。`export.remote` 写入数据库：先用 `research-crawler export-target save --name 名称 --backend postgresql`（或 `mysql`；`mongodb` 还要加 `--database 库名`）保存连接地址，输入时不显示，再用 `source_job_id` 和 `target_name` 提交任务。
 
 - Read `partial`, `auth_required`, and errors as meaningful outcomes. Keep the records already obtained.
 - Resume a compatible task to reuse saved source versions and eligible reviewed answers. Raising a record limit does not remove authentication or network requirements.
@@ -155,7 +156,7 @@ The most used parameters of each task. Names that no task knows, and common mix-
 
 | Task / 任务 | Main parameters / 主要参数 |
 |---|---|
-| `web.collect` | `urls`, `max_pages` (8), `max_depth` (0), `render` (`auto`, `http`, `browser`), `wait_for`, `css_selector`, `screenshot`, `scroll_steps`, `exclude_domains`, `account`, `proxy_id` |
+| `web.collect` | `urls`, `max_pages` (8), `max_depth` (0), `render` (`auto`, `http`, `browser`; settings such as `wait_for`, `screenshot` and `scroll_steps` always use a browser), `wait_for`, `css_selector`, `screenshot`, `scroll_steps`, `exclude_domains`, `account`, `proxy_id` |
 | `web.seed`, `web.map` | One site: `url` (or `domain`), `sources` (`robots`, `sitemap`, `cc`; `web.map` also `homepage`, `feed`, …), `respect_robots` (true) |
 | `web.search` | `query`, `limit`, `fetch_top` |
 | `research.answer` | `query`, `question`, `limit`, `fetch_top` (3), `answer_backend` (`codex`, `api`), `api_profile`, `evidence_selection` |
@@ -164,8 +165,8 @@ The most used parameters of each task. Names that no task knows, and common mix-
 | `platform.collect` | `platform` (`xhs`, `dy`, `ks`, `bili`, `wb`, `tieba`, `zhihu`), `mode` (`search`, `detail`, `creator`), `account`, `keywords` / `ids` / `creators`, `max_posts`, `max_comments`, `max_replies`, `interval` |
 | `platform.discover` | `platform`, `mode` (for example `homefeed`), `account`, `max_items` |
 | `x.search` | See [Grok](GROK.md#run-an-x-search) / 见 Grok 说明 |
-| `comments.analyze` | `source_job_id`, `mode`, `max_comments` (100), `batch_size`, `stance_target` |
-| `report.build` | `source_job_id`, `title`, `formats` (`markdown`, `html`, `pdf`) |
+| `comments.analyze` | `source_job_id` of a platform task; `mode`: `rules` (no model), or `local_model` together with `answer_backend: "codex"` (an old name: it uses your Codex account); `max_comments` (100), `batch_size` (1–3), `stance_target` |
+| `report.build` | `source_job_id` of a `comments.analyze` task, `title`, `formats` (`markdown`, `html`, `pdf`) |
 | `export.records` | `source_job_id`, `formats` (`json`, `jsonl`, `csv`, `excel`, `sqlite`, `sqlite_native`), `max_records` |
 | `export.remote` | `source_job_id`, `target_name`, `batch_size` |
 | `media.download` | `source_job_id` or `urls`, `max_files` (20), `max_bytes`, `account` |
@@ -182,28 +183,28 @@ A page can link to, or redirect to, an address inside your own network. `network
 | Value / 值 | Behaviour / 行为 |
 |---|---|
 | `seeded` (default) | Public addresses, plus the private hosts you listed in `urls` yourself / 公网地址，以及你自己写在 `urls` 里的内网主机 |
-| `public` | Public addresses only. `research.answer`, `web.search` and the MCP server use this / 只允许公网，回答、搜索和 MCP 默认如此 |
+| `public` | Public addresses only. The MCP server uses this, and so do `research.answer`, `web.search` and downloads from saved posts / 只允许公网，回答、搜索、按已存帖子下载媒体和 MCP 默认如此 |
 | `any` | No restriction, for crawling a private site that spans several hosts / 不限制，用于采集跨多个主机的内网站点 |
 
-A private host counts as listed only when you wrote it as a local name or address (`http://192.168.1.10/`, `http://localhost:3000/`, `http://wiki/`). A public name such as `wiki.example.com` that points inside your network needs `any`. The program's own ports are always refused. The address is checked before the request and again on the open connection; what remains open is described in [Security](../SECURITY.md#known-limits--已知限制).
+A private host counts as listed only when you wrote it as a local name or address (`http://192.168.1.10/`, `http://localhost:3000/`, `http://wiki/`). A public name such as `wiki.example.com` that points inside your network needs `any`. The program's own ports are always refused. The address is checked before every request; for plain HTTP it is checked again on the open connection, before anything is saved. What remains open is described in [Security](../SECURITY.md#known-limits--已知限制).
 
-网页可能链接或跳转到你自己网络里的地址，`network_scope` 决定这时怎么办。只有写成本地名字或地址（如 `http://192.168.1.10/`、`http://localhost:3000/`、`http://wiki/`）才算你指定了内网主机；像 `wiki.example.com` 这样的公开域名如果指向内网，要用 `any`。程序自己的端口始终拒绝访问。发请求前检查一次地址，连上以后再核对一次；还没有堵上的情况写在[安全说明](../SECURITY.md#known-limits--已知限制)里。
+网页可能链接或跳转到你自己网络里的地址，`network_scope` 决定这时怎么办。只有写成本地名字或地址（如 `http://192.168.1.10/`、`http://localhost:3000/`、`http://wiki/`）才算你指定了内网主机；像 `wiki.example.com` 这样的公开域名如果指向内网，要用 `any`。程序自己的端口始终拒绝访问。每次请求前都检查地址；普通 HTTP 请求连上以后还会再核对一次，核对通过才保存。还没有堵上的情况写在[安全说明](../SECURITY.md#known-limits--已知限制)里。
 
 ## Site rules / 网站规则
 
 `web.seed` and `web.map` follow `robots.txt` by default. `web.collect` fetches the addresses you give it and does **not** read `robots.txt`; check that you may collect a site before you point it there. When a site answers with a refusal or a rate limit, the program stops for that site instead of trying another route, and the other sites in the task go on.
 
-The site then stays closed to later tasks too. Open it in your own browser first. If you may use it, press **Resume** in the workbench and confirm, or run `research-crawler resume TASK_ID --confirm-access`. Agents cannot confirm this for you.
+A site you named yourself then stays closed to later tasks too; one that was only reached through a link, a redirect or a search is left alone for the rest of that task. To go on with a closed site, open it in your own browser first. If you may use it, press **Resume** in the workbench and confirm, or run `research-crawler resume TASK_ID --confirm-access`. Agents cannot confirm this for you.
 
 `web.seed` 和 `web.map` 默认遵守 `robots.txt`。`web.collect` 按你给的地址采集，**不读取** `robots.txt`，采集前请先确认网站允许。网站拒绝访问或限流时，程序会对这个网站停下来，不会换路绕过，同一任务里的其他网站照常继续。
 
-之后的任务也不会再访问这个网站。请先用自己的浏览器打开看看，确认可以访问后，在工作台点"继续"并确认，或运行 `research-crawler resume 任务编号 --confirm-access`。智能体不能替你确认。
+你自己指定的网站，之后的任务也不会再访问；只是通过链接、跳转或搜索碰到的网站，只在本次任务里不再访问。要继续采集被停下的网站，请先用自己的浏览器打开看看，确认可以访问后，在工作台点"继续"并确认，或运行 `research-crawler resume 任务编号 --confirm-access`。智能体不能替你确认。
 
 ## Reading report and evidence ZIP / 阅读报告与证据包
 
-Open an answer in the workbench and follow a quotation to its place in the source. From the same page you can save an evidence ZIP. It holds an offline HTML report and a manifest, and can be checked on another computer:
+This works for answers from `research.answer`. Open one in the workbench and follow a quotation to its place in the source. From the same page you can save an evidence ZIP. It holds an offline HTML report and a manifest, and can be checked on another computer:
 
-在工作台打开回答，可以从引文跳到原文位置，也可以导出证据包。里面是离线报告和清单，换一台电脑也能核对：
+适用于 `research.answer` 的回答。在工作台打开后，可以从引文跳到原文位置，也可以导出证据包。里面是离线报告和清单，换一台电脑也能核对：
 
 ```bash
 python scripts/verify-research-evidence.py evidence.zip

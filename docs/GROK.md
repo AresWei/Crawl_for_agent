@@ -96,6 +96,7 @@ Or point Grok Build at a local clone: `grok --plugin-dir ./integrations/grok-bui
 |---|---|
 | `status` | Lists available capabilities |
 | `x_search` | `x.search` |
+| `list_jobs` | Recent jobs |
 | `web_search`, `collect_pages` | `web.search`, `web.collect` |
 | `platform_search` | `platform.collect` in search mode, with a saved account |
 | `search_saved` | `search.local` |

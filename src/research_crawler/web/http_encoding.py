@@ -208,6 +208,15 @@ def decode_http_text(data: bytes, headers: Mapping[str, str] | None = None, *,
             # Five byte values are unassigned; browsers keep them as control characters.
             return DecodedText(''.join(bytes([value]).decode('cp1252', errors='ignore') or chr(value) for value in data),
                                chosen, source, content_type, len(data), 0, tuple(warnings), detection)
+        # The declaration is wrong. Believe another one, or UTF-8, only if every byte fits.
+        for other in dict.fromkeys([name for _, name in declarations] + ['utf-8']):
+            if other in (chosen, 'cp1252') or source == 'explicit':
+                continue
+            try:
+                return DecodedText(data.decode(other, errors='strict'), other, 'corrected', content_type, len(data), 0,
+                                   (*warnings, 'wrong_charset_declaration'), detection)
+            except UnicodeDecodeError:
+                pass
         text = data.decode(chosen, errors='replace')
         replacements = text.count('\ufffd')
         warnings.append('decoding_replacements')

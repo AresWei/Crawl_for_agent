@@ -776,8 +776,8 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
     saved_analysis_limits=saved_adaptive.get('limits',[]) or saved_adaptive.get('embedding',{}).get('limits',[])
     if checkpoint and checkpoint["exhausted"] and not saved_analysis_limits:
         return {"status": "complete", "pages": len(state["visited"]), "resumed": True}
-    if checkpoint and not state["pending"] and state["failed"]:
-        state["pending"], state["failed"] = state["failed"], []
+    if checkpoint and state["failed"]:
+        state["pending"], state["failed"] = state["pending"] + state["failed"], []
     frontier, session, cache = Frontier(params, urls), WebSession(ctx), PageCache(ctx)
     from .url_configs import URLRunConfigs,ParamsContext
     url_configs=URLRunConfigs(params) if 'run_configs' in params else None
@@ -1022,7 +1022,7 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
         if recovered or any(cursor.get(key)!=saved['cursor'].get(key) for key in ('dispatch_state','user_agents','proxy_policies')):
             await asyncio.to_thread(ctx.store.commit_page, ctx.job_id, 'web', recovered,
                 next_cursor=cursor, exhausted=False, expected_revision=saved['revision'],
-                metadata={'reason': 'enrichment_interrupted'})
+                metadata={**(saved.get('metadata') or {}), 'reason': 'enrichment_interrupted'})
 
     held_urls = set()
     def open_items():
@@ -1141,6 +1141,9 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                                 record.coverage['reason']=reason
                             elif payload.get('text_decoding',{}).get('replacement_characters'):
                                 reason = 'text_decoding_lossy'
+                                record.coverage['reason']=reason
+                            elif payload.get('structure_truncated'):
+                                reason = 'page_nested_too_deeply'
                                 record.coverage['reason']=reason
                             elif not payload.get('original_response',{}).get('coverage',{}).get('complete',True):
                                 reason='original_response_byte_budget'

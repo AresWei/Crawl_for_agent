@@ -240,7 +240,7 @@ async def analyze_comments(context, *, model_factory=None):
     maximum, batch_size, text_maximum = int(params.get("max_comments", 100)), int(params.get("batch_size", 3 if backend == 'codex' else 1)), int(params.get("max_text_chars", 1000))
     target = params.get("stance_target", "")
     if mode not in {"local_model", "rules"} or not 1 <= maximum <= 1000 or not 1 <= batch_size <= 3 or not 100 <= text_maximum <= 1600:
-        raise ValueError("Invalid annotation mode or budget")
+        raise ValueError("Use mode rules or local_model, max_comments 1 to 1000, batch_size 1 to 3 and max_text_chars 100 to 1600")
     if not isinstance(target, str) or len(target) > 160 or redact_text(target)[1]:
         raise ValueError("Stance target must be at most 160 characters and contain no credentials")
     checkpoint = await context.checkpoint("comments.analyze")

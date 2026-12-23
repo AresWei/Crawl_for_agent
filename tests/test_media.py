@@ -268,14 +268,14 @@ async def test_source_provenance_live_pair_dedup_segments_and_file_budget(tmp_pa
         source_date="2024-01-01", source_date_field="created_at")
     store.commit_page(source["id"], "items", [record], next_cursor=None, exhausted=True)
     store.transition(source["id"], "complete")
-    job = store.create_job("media.download", {"source_job_id": source["id"], "record_keys": [record.key], "max_files": 2})
+    job = store.create_job("media.download", {"source_job_id": source["id"], "record_keys": [record.key], "max_files": 2, "network_scope": "any"})
     result = await runner.run(job["id"])
     assert result["status"] == "complete" and result["summary"]["files"] == 2 and len(calls) == 2
     rows = store.observations(job["id"])
     assert all(row["payload"]["provenance"]["content_hash"] == record.content_hash for row in rows)
     live = next(row["payload"] for row in rows if row["payload"]["media_kind"] == "live_photo")
     assert {file["role"] for file in live["files"]} == {"live_photo", "live_photo_image"}
-    selected = store.create_job("media.download", {"record_keys": [record.key], "max_files": 1})
+    selected = store.create_job("media.download", {"record_keys": [record.key], "max_files": 1, "network_scope": "any"})
     assert (await runner.run(selected["id"]))["summary"]["reason"] == "media_file_budget"
     segmented = store.create_job("media.download", {"urls": [{"url": url + "/segment", "kind": "video", "format": "durl", "segment_count": 2}]})
     assert (await runner.run(segmented["id"]))["status"] == "partial"

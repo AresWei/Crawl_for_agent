@@ -19,7 +19,7 @@ research-crawler status
 research-crawler serve
 ```
 
-Open <http://127.0.0.1:8946>. The workbench is in Chinese only; the command line and the agent tools are in English. If a newer dependency causes trouble, add `-c constraints.txt` to the `pip install` line to get the versions the tests last passed with. On Linux, add `--with-deps` to the Playwright command if Chromium reports missing system libraries.
+Open <http://127.0.0.1:8946>. The workbench is in Chinese only; the command line and the agent tools are in English, and built-in answers follow the language of your question. If a newer dependency causes trouble, add `-c constraints.txt` to the `pip install` line to get the versions the tests last passed with. On Linux, add `--with-deps` to the Playwright command if Chromium reports missing system libraries.
 
 ## Option B: project scripts (Windows)
 

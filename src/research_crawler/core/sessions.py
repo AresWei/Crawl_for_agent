@@ -126,8 +126,14 @@ class UnpackedStream(httpx.AsyncByteStream):
     async def __aiter__(self):
         unpacker, total = zlib.decompressobj(zlib.MAX_WBITS | 32), 0
         first = self.coding == "deflate"
+        started = False
         async for part in self.wrapped:
             while part:
+                if unpacker.eof and self.coding != "deflate" and part.startswith(b"\x1f\x8b"):
+                    unpacker = zlib.decompressobj(zlib.MAX_WBITS | 32)  # The next member of the same file.
+                elif unpacker.eof:
+                    break  # Padding after the end.
+                started = True
                 try:
                     data = unpacker.decompress(part, self.step)
                 except zlib.error:
@@ -136,7 +142,7 @@ class UnpackedStream(httpx.AsyncByteStream):
                     unpacker, first = zlib.decompressobj(-zlib.MAX_WBITS), False
                     continue
                 first = False
-                part = unpacker.unconsumed_tail
+                part = unpacker.unused_data if unpacker.eof else unpacker.unconsumed_tail
                 total += len(data)
                 if total > self.maximum:
                     raise UnreadableEncoding("The page is too large after decompression")
@@ -144,6 +150,8 @@ class UnpackedStream(httpx.AsyncByteStream):
                     yield data
         if data := unpacker.flush(self.step):
             yield data
+        if started and not unpacker.eof:
+            raise UnreadableEncoding("The compressed page was cut off before its end")
 
     async def aclose(self):
         await self.wrapped.aclose()

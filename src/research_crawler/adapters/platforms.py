@@ -47,7 +47,7 @@ def register(runner: JobRunner) -> None:
     async def scheduled(context: JobContext) -> dict:
         platform = context.params.get("platform", "bili")
         if platform not in PLATFORMS:
-            raise ValueError("Unknown platform")
+            raise ValueError("Unknown platform; use xhs, dy, ks, bili, wb, tieba or zhihu")
         await lease(context, 'platform-slots', platform)
         async with pooled_identity(context, platform) as pool_receipt:
             result = await selected(context, platform)

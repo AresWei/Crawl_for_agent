@@ -10,7 +10,7 @@ import time
 
 import httpx
 
-from ..intelligence.grounded_answer import GENERATION_CONTRACT, GROUNDED_SCHEMA, generate_grounded_answer, render_public_grounded_limits, validate_answer
+from ..intelligence.grounded_answer import GENERATION_CONTRACT, GROUNDED_SCHEMA, generate_grounded_answer, in_question_language, render_public_grounded_limits, validate_answer
 from ..core.jobs import BudgetExceeded, answer_backend_metadata, answer_unavailable_status
 from ..core.store import validate_answer_params
 from ..core.records import Record
@@ -428,6 +428,8 @@ async def research_answer(context, *, search_handler=search_web, source_handler=
             summary['limits'] = render_public_grounded_limits(summary, question)
             summary['unresolved_subquestions'] = public_question_gaps(summary, question)
         summary['evidence_coverage'] = build_evidence_coverage(summary)
+    if isinstance(summary.get('limits'), str):
+        summary['limits'] = in_question_language(summary['limits'], question)
     metrics.finish(reused=bool(summary.get('answer_reused')))
     summary.update(requests=budget_for(context).requests, network_bytes=budget_for(context).bytes,
                    elapsed_seconds=round(time.monotonic() - budget_for(context).started, 3))

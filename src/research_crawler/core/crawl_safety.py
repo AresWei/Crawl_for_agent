@@ -132,7 +132,7 @@ def _admit(store, scopes, limits):
 
 
 SERVICE_PORTS = frozenset({8946, 8950})
-_PUBLIC_KINDS = frozenset({"research.answer", "web.search"})
+_PUBLIC_KINDS = frozenset({"research.answer", "web.search", "media.download"})
 
 
 # IPv6 blocks whose last 32 bits are an IPv4 address: compatible, translated and NAT64.
@@ -145,7 +145,7 @@ def _is_private(address):
         value = value.ipv4_mapped or value
     if value.version == 6 and int(value) > 1 and any(value in block for block in _EMBEDDED_IPV4):
         value = ipaddress.ip_address(int(value) & 0xFFFFFFFF)
-    return not value.is_global or value.is_multicast
+    return not value.is_global or value.is_multicast or value.version == 6 and value.is_site_local
 
 
 def _addresses(host):
@@ -183,7 +183,7 @@ def _resolved(host):
 
 def _service_ports(paths):
     try:
-        return SERVICE_PORTS | {int((paths.root / "state" / "service-port").read_text(encoding="ascii"))}
+        return SERVICE_PORTS | {int(port) for port in (paths.root / "state" / "service-port").read_text(encoding="ascii").split()}
     except (OSError, ValueError):
         return SERVICE_PORTS
 
@@ -251,7 +251,8 @@ async def guard_network_scope(context, url, *, reached=None):
     host = parsed.hostname.lower().rstrip(".")
     addresses = [reached] if reached else await _host_addresses(context, host)
     private = [value for value in addresses if _is_private(value)]
-    if not private:
+    # Behind a proxy or fake-ip DNS there is no address to judge, but such a name still means the user's network.
+    if not private and (addresses or not _names_local_host(host)):
         return
     port = parsed.port or (443 if parsed.scheme in {"https", "wss"} else 80)
     if port in _service_ports(context.paths) and any(
@@ -272,11 +273,19 @@ async def guard_network_scope(context, url, *, reached=None):
                          "or for the MCP server RESEARCH_MCP_ALLOW_PRIVATE_NETWORK=1")
 
 
+def _named_site(context, url):
+    scopes = set(access_scopes(url, "web"))
+    return any(scopes & set(access_scopes(seed, "web")) for seed in _task_urls(context.params))
+
+
 async def before_crawl_request(context, url, *, platform="web"):
     await guard_network_scope(context, url)
     scopes = access_scopes(url, platform)
     if not scopes:
         return
+    for error in getattr(context, "_site_holds", ()):
+        if error.scopes & set(scopes):
+            raise error
     held = await asyncio.to_thread(_admit, context.store, scopes, _request_limits(context))
     if held:
         raise _hold(context, held, scopes)
@@ -306,6 +315,10 @@ async def pause_for_access(context, url, *, reason, platform="web", retry_after=
     scopes = access_scopes(url, platform)
     if not scopes:
         return
+    if getattr(context, "_site_holds", None) is not None and retry_after is None and not _named_site(context, url):
+        # A link or redirect led here. Leave the site alone in this task, but do not let one page
+        # close another site for every later task.
+        raise _hold(context, {"scope": scopes[0], "reason": reason, "http_status": status, "resume_after": None}, scopes)
     held = await asyncio.to_thread(_save_hold, context.store, scopes, reason, status, retry_after)
     raise _hold(context, held, scopes)
 

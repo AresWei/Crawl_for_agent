@@ -45,7 +45,7 @@ async def test_real_ordered_concat_one_video_source_hashes_packets_duration(tmp_
         {"media": [media[2], media[0], media[1]]})
     store.commit_page(source["id"], "items", [record], next_cursor=None, exhausted=True)
     store.transition(source["id"], "complete")
-    job = store.create_job("media.download", {"source_job_id": source["id"], "max_files": 4})
+    job = store.create_job("media.download", {"source_job_id": source["id"], "max_files": 4, "network_scope": "any"})
     result = await runner.run(job["id"])
     assert result["status"] == "complete", result
     assert result["summary"]["assets_complete"] == result["summary"]["candidates"] == 1

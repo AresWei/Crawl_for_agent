@@ -137,7 +137,7 @@ class AccountStore:
             return tuple(self.info(platform, account)["domains"])
         if platform == "web":
             return ()
-        raise ValueError("Unknown platform")
+        raise ValueError("Unknown platform; use xhs, dy, ks, bili, wb, tieba or zhihu")
 
     def info(self, platform: str, account: str) -> dict:
         path = self.paths.profile(platform, account) / "account.json"

@@ -122,8 +122,19 @@ def extract_source(document, url, params, *, mode, content_type=None, source_url
     return (extract_text_document if plain else extract_document)(document, url, params)
 
 
+def _cut_by_parser(soup):
+    """libxml2 stops reading a page at 256 nested elements, without saying so."""
+    depths = {id(soup): 0}
+    for tag in soup.find_all(True):
+        depth = depths[id(tag)] = depths[id(tag.parent)] + 1
+        if depth >= 254:
+            return True
+    return False
+
+
 def extract_document(document, url, params):
     soup = BeautifulSoup(document, "lxml")
+    cut = {"structure_truncated": True} if _cut_by_parser(soup) else {}
     title = soup.title.get_text(" ", strip=True) if soup.title else ""
     base = urljoin(url, soup.base.get("href", "")) if soup.base else url
     metadata = {str(m.get("name") or m.get("property")): m.get("content", "")
@@ -247,4 +258,4 @@ def extract_document(document, url, params):
     return {"title": title, "html": document, "cleaned_html": cleaned, **asdict(markdown),
             "markdown": markdown.raw_markdown, "links": links, "metadata": metadata, "json_ld": structured,
             "media": media, "media_candidates": media_candidates, "tables": tables, "extracted": extracted, "entities": entities,
-            "chunks": chunked, "chunk_source_ranges":source_ranges(markdown.raw_markdown,chunked), "base_url": base}
+            "chunks": chunked, "chunk_source_ranges":source_ranges(markdown.raw_markdown,chunked), "base_url": base, **cut}

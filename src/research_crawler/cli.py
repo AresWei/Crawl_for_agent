@@ -3,7 +3,10 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
+import re
 import signal
+import socket
 import sys
 
 from . import __version__
@@ -37,6 +40,7 @@ def main() -> None:
     collect = commands.add_parser("collect", help="Collect pages through the unified task runtime")
     collect.add_argument("urls", nargs="+")
     collect.add_argument("--max-pages", type=int, default=8)
+    collect.add_argument("--max-depth", type=int, default=0, help="Also follow links from these pages, this many steps deep")
     run = commands.add_parser("run", help="Run one registered capability through the same shared runtime")
     run.add_argument("kind")
     run.add_argument("--params-file", required=True, help="UTF-8 JSON object with job parameters")
@@ -116,15 +120,25 @@ def main() -> None:
                                           project_upstream=not args.no_upstream)
             print(json.dumps(output, ensure_ascii=False, indent=2))
         except (ValueError, TypeError, OSError):
-            parser.error('Cannot configure the named database target; credentials were not returned')
+            parser.error('Cannot configure the named database target. Check the name, the connection address and, for mongodb, --database; '
+                         'the address is not shown here')
         return
     if args.command == "serve":
         import uvicorn
         from .service import create_app
         app = create_app(paths.root)
-        # Collection refuses this port, so the page holding the local token never enters the library.
-        (paths.root / "state" / "service-port").write_text(str(args.port), encoding="ascii")
-        uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if os.name != "nt":  # On Windows this option would let two programs share one port.
+            listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            listener.bind(("127.0.0.1", args.port))
+        except OSError:
+            parser.error(f"Port {args.port} is already in use; stop the other program or choose another --port")
+        # Collection refuses these ports, so the page holding the local token never enters the library.
+        ports = paths.root / "state" / "service-port"
+        known = ports.read_text(encoding="ascii").split() if ports.is_file() else []
+        ports.write_text("\n".join([str(args.port), *(port for port in known if port != str(args.port))][:5]), encoding="ascii")
+        uvicorn.Server(uvicorn.Config(app, access_log=False)).run(sockets=[listener])
         return
     if args.command == "resume":
         from .service import build_runner
@@ -147,7 +161,10 @@ def main() -> None:
         if args.command == "collect":
             from pathlib import Path
             sources = [Path(value).resolve().as_uri() if "://" not in value and Path(value).is_file() else value for value in args.urls]
-            kind, params = "web.collect", {"urls": sources, "max_pages": args.max_pages}
+            for value in sources:
+                if not re.match("(?:https?|file|raw):", value, re.I):
+                    parser.error(f"{value} is neither a file here nor a web address; write web addresses with https://")
+            kind, params = "web.collect", {"urls": sources, "max_pages": args.max_pages, "max_depth": args.max_depth}
         else:
             from pathlib import Path
             kind = args.kind

@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · part ${{ matrix.part }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        part: [0, 1, 2]
+    env:
+      RESEARCH_REQUIRE_BROWSERS: "1"
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Install the package as documented
+        run: python -m pip install -e ".[test,mcp,databases,browser]"
+      - name: Install browsers
+        run: |
+          python -m playwright install --with-deps chromium firefox webkit
+          python -m patchright install chromium
+      - name: Install ffmpeg
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Test
+        run: |
+          files=$(ls tests/test_*.py | awk -v part=${{ matrix.part }} 'NR % 3 == part')
+          python -m pytest -ra --tb=short --durations=10 $files
+
+  package:
+    name: Fresh install and service start
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build and install the wheel
+        run: |
+          python -m pip install build
+          python -m build --wheel
+          python -m pip install "$(ls dist/*.whl)[mcp]"
+      - name: Start the installed service outside the checkout
+        run: |
+          home=$(mktemp -d); cd "$home"
+          research-crawler --home "$home" status > status.json
+          research-crawler --home "$home" serve --port 8977 &
+          for _ in $(seq 40); do curl -fs http://127.0.0.1:8977/ -o page.html && break; sleep .5; done
+          grep -q research-token page.html
+          curl -fs -H "X-Research-Token: $(cat state/api-token)" http://127.0.0.1:8977/api/status | python -m json.tool > /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8977/api/status)" = 401

@@ -127,7 +127,10 @@ async def test_slow_unknown_size_cancel_before_completion(tmp_path, attachment_s
             # Chromium can recreate an owned .crdownload while closing on Windows.
             receipt, = downloads.snapshot()
             downloads.temporary.mkdir(exist_ok=True)
-            (downloads.temporary / (receipt["guid"] + ".crdownload")).write_bytes(b"late partial")
+            try:
+                (downloads.temporary / (receipt["guid"] + ".crdownload")).write_bytes(b"late partial")
+            except PermissionError:
+                pass  # Chromium has done so by itself and still holds the file.
 
         monkeypatch.setattr(BrowserDownloads, "close", close_with_late_partial)
     base, _, served = attachment_server

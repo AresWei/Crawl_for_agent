@@ -195,6 +195,8 @@ class ScopedClient(httpx.AsyncClient):
     def __init__(self, context, **kwargs):
         self.job_context = context
         super().__init__(**kwargs)
+        # Ask only for what UnpackedStream can unpack, whatever else is installed.
+        self.headers["accept-encoding"] = "gzip, deflate"
 
     def _merge_cookies(self, cookies=None):
         # HTTPX copies Cookies into a fresh permissive jar while building each

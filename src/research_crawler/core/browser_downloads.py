@@ -270,12 +270,12 @@ class BrowserDownloads:
     async def cleanup_staging(self):
         # Chromium on Windows can recreate the partial file after cancellation
         # until the owned browser has finished shutting down.
-        if self.temporary.resolve() != self.temporary or self.temporary.is_junction():
-            raise ValueError("Unsafe browser download staging directory")
         # The closing browser or a virus scanner can hold a file for a moment on Windows.
         # A leftover in this task's temporary folder must not turn its result into a failure.
         for attempt in range(50):
             try:
+                if self.temporary.resolve() != self.temporary or self.temporary.is_junction():
+                    raise ValueError("Unsafe browser download staging directory")
                 for path in self.temporary.glob("*"):
                     if path.is_file() and not path.is_symlink():
                         path.unlink(missing_ok=True)

@@ -19,11 +19,11 @@ research-crawler status
 research-crawler serve
 ```
 
-Open <http://127.0.0.1:8946>. On Linux, add `--with-deps` to the Playwright command if Chromium reports missing system libraries.
+Open <http://127.0.0.1:8946>. If a newer dependency causes trouble, add `-c constraints.txt` to the `pip install` line to get the versions the tests last passed with. On Linux, add `--with-deps` to the Playwright command if Chromium reports missing system libraries.
 
 ## Option B: project scripts (Windows)
 
-The scripts keep the Python environment, browsers and every cache inside the project folder, so nothing lands on the system drive.
+These steps are run on a fresh Windows machine for every change, apart from the browser line. The scripts keep the Python environment, browsers and every cache inside the project folder, so nothing lands on the system drive.
 
 ```powershell
 git clone https://github.com/AresWei/Crawl_for_agent.git

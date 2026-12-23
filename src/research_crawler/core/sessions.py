@@ -37,6 +37,20 @@ async def controlled(context: JobContext, awaitable, *, poll_control=False):
         await asyncio.gather(task, return_exceptions=True)
 
 
+async def close_within(close, seconds=10):
+    """Close part of a browser, but never wait forever for one that stopped answering.
+
+    Whatever is left ends with the browser process when the automation runtime stops.
+    """
+    task = asyncio.ensure_future(close())
+    try:
+        done, _ = await asyncio.wait({task}, timeout=seconds)
+        return task.result() if done else None
+    finally:
+        if not task.done():
+            task.cancel()
+
+
 class NetworkBudget:
     def __init__(self, context: JobContext):
         self.context = context
@@ -365,10 +379,10 @@ async def open_browser(context: JobContext, *, platform="web", account=None, hea
     if accept_downloads:
         # ExitStack unwinds in reverse: stop downloads, close the owned browser,
         # then remove staging once Chromium can no longer recreate a partial.
-        @context.resources.callback
-        def cleanup_download_staging():
+        async def cleanup_download_staging():
             if downloads is not None:
-                downloads.cleanup_staging()
+                await downloads.cleanup_staging()
+        context.resources.push_async_callback(cleanup_download_staging)
     selected_page = None
     browser_context = None
     if headers and "User-Agent" in headers and "user_agent" not in options:
@@ -383,13 +397,13 @@ async def open_browser(context: JobContext, *, platform="web", account=None, hea
             extra_http_headers=headers, viewport=viewport or {"width": 1440, "height": 1000},
             accept_downloads=accept_downloads, **options, **launch)
         browser = browser_context.browser
-        context.resources.push_async_callback(browser_context.close)
+        context.resources.push_async_callback(close_within, browser_context.close)
         # Start with a new owned page; never restore live pages from earlier jobs.
         for initial_page in list(browser_context.pages):
             await initial_page.close()
     else:
         browser = await browser_type.launch(**launch)
-        context.resources.push_async_callback(browser.close)
+        context.resources.push_async_callback(close_within, browser.close)
     borrowed = browser_context is not None and profile_path is None
     if borrowed and (account or storage_state or options or headers or init_scripts or viewport or proxy):
         raise ValueError('An existing CDP context keeps its identity/configuration; omit context overrides')
@@ -399,7 +413,7 @@ async def open_browser(context: JobContext, *, platform="web", account=None, hea
             options['service_workers'] = 'block'
         browser_context = await browser.new_context(storage_state=state, extra_http_headers=headers,
             viewport=viewport or {"width": 1440, "height": 1000}, accept_downloads=accept_downloads, **options)
-        context.resources.push_async_callback(browser_context.close)
+        context.resources.push_async_callback(close_within, browser_context.close)
     for script in init_scripts or []:
         await browser_context.add_init_script(script=script)
     budget = budget_for(context)
@@ -438,7 +452,7 @@ async def open_browser(context: JobContext, *, platform="web", account=None, hea
                         if isinstance(error, CollectionIdentityDenied):
                             budget.context._collection_identity_denial = error
                         if not page.is_closed():
-                            await page.close()
+                            await close_within(page.close, 5)
                 def request_event(request):
                     if request.redirected_from is not None:
                         stop_tasks.append(asyncio.create_task(charge_redirect(request)))
@@ -522,7 +536,7 @@ async def open_browser(context: JobContext, *, platform="web", account=None, hea
             await asyncio.gather(*(flush_cdp(page, cdp) for page, cdp in cdp_sessions))
         for _, cdp in cdp_sessions:
             try:
-                await cdp.detach()
+                await close_within(cdp.detach, 2)
             except Exception:
                 pass  # An owned page may already be closed by its resource callback.
         tracking_active = False

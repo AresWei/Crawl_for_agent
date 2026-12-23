@@ -39,8 +39,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: "22"
-      - name: Install the package as documented
-        run: python -m pip install -e ".[test,mcp,databases,browser]"
+      - name: Install with the recorded versions
+        run: python -m pip install -e ".[test,mcp,databases,browser]" -c constraints.txt
       - name: Install browsers
         run: |
           python -m playwright install --with-deps chromium firefox webkit
@@ -62,6 +62,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      # No constraints here: this shows whether the newest dependencies still work.
       - name: Build and install the wheel
         run: |
           python -m pip install build

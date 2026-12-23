@@ -27,6 +27,8 @@ There has been no tagged release yet. Versions below are the package version in 
 - Two programs started at the same moment on a new library no longer fail with a locked database.
 - Interrupted jobs are recovered when the command line starts; `Ctrl+C` and service stops leave a resumable job; `collect` exits with an error when nothing was saved.
 - Errors say what went wrong, and misspelled parameter names are reported.
+- Cancelling a download on Windows no longer turns the job into a failure when the partial file is still held.
+- A browser that stops answering while it closes can no longer hold a task open.
 - Named browser profiles work on every Windows drive, not only `F:`.
 - `doctor` works in a public clone and with a plain pip install.
 

@@ -1,4 +1,5 @@
 """Regressions found by the December 2026 independent review."""
+import asyncio
 import json
 import os
 import stat
@@ -15,10 +16,12 @@ from fastapi.testclient import TestClient
 
 from research_crawler import mcp_server
 from research_crawler.core import crawl_safety
+from research_crawler.core.browser_downloads import BrowserDownloads
 from research_crawler.core.errors import BlockedAddress, describe, ignored_parameters, safe_message
 from research_crawler.core.jobs import JobRunner
 from research_crawler.core.paths import AppPaths
 from research_crawler.core.records import Record
+from research_crawler.core.sessions import close_within
 from research_crawler.core.store import Store
 from research_crawler.intelligence.answer_review import strip_fence
 from research_crawler.search.local import LocalSearch
@@ -328,6 +331,34 @@ def test_killed_command_line_task_can_be_resumed(tmp_path, site, how):
     assert resumed.returncode == 0, resumed.stderr
     assert json.loads(resumed.stdout)["job"]["status"] == "complete"
     assert store.counts(job["id"])["records"] == 4
+
+
+async def test_a_browser_that_stops_answering_cannot_hold_the_task():
+    async def closes():
+        return "closed"
+
+    async def never():
+        await asyncio.Event().wait()
+    assert await close_within(closes) == "closed"
+    started = time.monotonic()
+    await close_within(never, .1)
+    assert time.monotonic() - started < 2
+
+
+async def test_a_briefly_locked_partial_download_does_not_fail_the_task(tmp_path, monkeypatch):
+    downloads = object.__new__(BrowserDownloads)
+    downloads.temporary = tmp_path / "staging"
+    downloads.temporary.mkdir()
+    (downloads.temporary / "partial.crdownload").write_bytes(b"x")
+    unlink, refusals = Path.unlink, iter([True, True])
+
+    def held(path, *args, **kwargs):
+        if next(refusals, False):
+            raise PermissionError(13, "in use")
+        return unlink(path, *args, **kwargs)
+    monkeypatch.setattr(Path, "unlink", held)
+    await downloads.cleanup_staging()
+    assert not downloads.temporary.exists()
 
 
 def test_two_processes_can_create_the_library_at_once(tmp_path):

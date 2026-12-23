@@ -10,7 +10,7 @@ Bug reports and small fixes are welcome. For a new platform or a larger feature,
 git clone https://github.com/AresWei/Crawl_for_agent.git
 cd Crawl_for_agent
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[test,mcp,databases,browser]"
+pip install -e ".[test,mcp,databases,browser]" -c constraints.txt
 python -m playwright install chromium firefox webkit
 python -m patchright install chromium
 python -m pytest

@@ -258,12 +258,12 @@ def _write_export(directory,rows,job_id,max_bytes):
         if stage.exists():_clean_owned_stage(stage,parent,job_id)
 
 
-def _selected_rows(store,source,count,maximum):
+def _selected_rows(store,source,count,maximum,revision=None):
     job=store.job(source)
     if job['status'] in {'pending','running'}:raise ValueError('Export requires a settled source job')
     rows=[];size=0;limited=False
     while len(rows)<count:
-        batch=store.observations(source,limit=min(5,count-len(rows)),offset=len(rows))
+        batch=store.observations(source,limit=min(5,count-len(rows)),offset=len(rows),revision=revision)
         if not batch:break
         for row in batch:
             size+=len(canonical_json(row).encode())
@@ -279,7 +279,8 @@ async def export_cache(ctx):
     if not isinstance(source,str) or not source:raise ValueError('source_job_id required')
     count=_bound(ctx.params,'max_records',1000,1000);maximum=_bound(ctx.params,'max_bytes',64_000_000,256_000_000)
     checkpoint=await ctx.checkpoint('legacy_cache_export');revision=checkpoint['revision'] if checkpoint else 0
-    rows,byte_limited=await asyncio.to_thread(_selected_rows,ctx.store,source,count,maximum)
+    rows,byte_limited=await asyncio.to_thread(_selected_rows,ctx.store,source,count,maximum,
+        ctx.params.get('source_records_revision'))
     if not rows:raise ValueError('Selected source job has no records')
     if any(row['kind']!='page' or row['source'] not in {'web','legacy_cache'} for row in rows):raise ValueError('Select a web/cache source job')
     identity=sha(canonical_json([[r['record_key'],r['content_hash']] for r in rows]).encode())

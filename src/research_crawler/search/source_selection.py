@@ -56,6 +56,9 @@ def _prose_mask(text):
         if fence or line.startswith(('    ', '\t')) or line.count('|') >= 2:
             chunks.append(' ' * len(line))
             continue
+        if '[' not in line and 'http' not in line:
+            chunks.append(line)
+            continue
         links = list(LINK.finditer(line))
         remaining = LINK.sub('', line)
         if links and len(re.sub(r'[\W_\d]+', '', remaining)) < 12:
@@ -67,11 +70,37 @@ def _prose_mask(text):
     return ''.join(chunks)
 
 
+def _window_counts(text, prose, starts, width):
+    """Prefix counts at window endpoints only, skipping any gaps between windows."""
+    same = text == prose
+    counts = {}
+    previous = active_end = raw = masked = 0
+    for offset in sorted(starts | {min(len(text), start+width) for start in starts}):
+        if previous < active_end:
+            # split() without a separator uses the same Unicode whitespace
+            # predicate as the original regex. Never normalize the quote itself.
+            raw += len(''.join(text[previous:offset].split()))
+            if not same:
+                masked += len(''.join(prose[previous:offset].split()))
+        counts[offset] = raw, raw if same else masked
+        if offset in starts:
+            active_end = offset + width
+        previous = offset
+    for start in sorted(starts):
+        end = min(len(text), start+width)
+        left, right = counts[start], counts[end]
+        yield start, end, right[0]-left[0], right[1]-left[1]
+
+
 def select_excerpt(payload, query, question=None, *, window_chars=1400):
     if type(window_chars) is not int or not 400 <= window_chars <= 2200:
         raise ValueError('window_chars must be an integer 400..2200')
     terms = query_terms(query)
     question_terms = query_terms(question) if question else []
+    # A conservative negative filter only. The full matcher remains authoritative
+    # for plural suffixes, boundaries, CJK and terms shared with the question.
+    probes = {term: term.removesuffix('s') for term in terms+question_terms}
+    primary = set(terms)
     best = None
     for field in ('markdown','fit_markdown'):
         text = payload.get(field,'')
@@ -83,14 +112,16 @@ def select_excerpt(payload, query, question=None, *, window_chars=1400):
         boundaries = [m.end() for m in re.finditer(r'\n\s*\n|\n(?=#{1,6} )',text)]
         step = max(1,(len(boundaries)+2047)//2048)
         starts.update(boundaries[::step])
-        for start in sorted(starts):
-            excerpt = text[start:start+window_chars]
-            body = prose[start:start+window_chars]
-            matched = matches(body,terms)
-            question_matched = matches(body,question_terms)
-            body_chars = len(re.sub(r'\s','',body))
-            density = body_chars/max(1,len(re.sub(r'\s','',excerpt)))
-            score = len(matched) + .65*len(set(question_matched)-set(terms)) + .8*density + .1*min(1,body_chars/600)
+        for start, end, total_chars, body_chars in _window_counts(text, prose, starts, window_chars):
+            excerpt = text[start:end]
+            body = prose[start:end]
+            lower = body.lower()
+            possible = [term for term, probe in probes.items() if probe in lower]
+            hits = set(matches(body, possible)) if possible else set()
+            matched = [t for t in terms if t in hits]
+            question_matched = [t for t in question_terms if t in hits]
+            density = body_chars/max(1,total_chars)
+            score = len(matched) + .65*len(hits-primary) + .8*density + .1*min(1,body_chars/600)
             candidate = (score,-start,field,excerpt,start,matched,question_matched,density,body_chars)
             if best is None or candidate>best:
                 best = candidate

@@ -19,6 +19,8 @@ async def check_session(context,*,validator=None,expected_revision=None):
     from ..platforms.session_validation import validate_session
     platform=context.params['platform'];account=context.params.get('account','main')
     store=AccountStore(context.paths)
+    from ..core.collection_identity import require_collection_account
+    await asyncio.to_thread(require_collection_account, context.paths, platform, account)
     await lease(context,'account-checks',(platform,account))
     revision=await asyncio.to_thread(store.validation_revision,platform,account)
     result=None
@@ -64,6 +66,12 @@ class LoginManager:
     async def login(self, context):
         platform = context.params["platform"]
         account = context.params.get("account", "main")
+        from ..core.collection_identity import CollectionIdentityDenied, reject_protected_account
+        reject_protected_account(account)
+        if context.params.get("collection_only") is not True:
+            raise CollectionIdentityDenied("dedicated_login_opt_in_required")
+        if any(context.params.get(key) for key in ("cdp_url", "browser_profile", "account_pool", "session_id", "storage_state")):
+            raise CollectionIdentityDenied("dedicated_login_requires_empty_browser")
         store = AccountStore(context.paths)
         store.create(platform, account, domains=context.params.get("domains"))
         target = PLATFORM_SITES[platform][0] if platform in PLATFORM_SITES else "https://" + store.domains(platform, account)[0]
@@ -72,14 +80,12 @@ class LoginManager:
             if selected.scheme != "https" or not matches_domain(selected.hostname or "", store.domains(platform, account)) or selected.username:
                 raise ValueError("Login URL must belong to the selected platform")
             target = context.params["login_url"]
-        try:
-            state = store.state(platform, account)
-        except NeedsLogin:
-            state = {"cookies": [], "origins": []}
+        state = {"cookies": [], "origins": []}
         event = asyncio.Event()
         self.waiting[context.job_id] = event
         try:
-            session = await open_browser(context, platform=platform, account=account,
+            context._managed_collection_login = True
+            session = await open_browser(context, platform=platform, account=None,
                 headless=False, storage_state=state, manage_budget=False, block_media=False)
             await controlled(context, session.page.goto(target, wait_until="domcontentloaded", timeout=45000))
             deadline = max(30, min(1800, int(context.params.get("login_seconds", 300))))
@@ -87,12 +93,14 @@ class LoginManager:
                 await asyncio.wait_for(controlled(context, event.wait()), timeout=deadline)
             except TimeoutError:
                 raise NeedsLogin(platform, account, "Login was not confirmed before the deadline")
-            saved=await asyncio.to_thread(store.save,platform,account,await session.context.storage_state())
+            saved=await asyncio.to_thread(store.save,platform,account,await session.context.storage_state(), collection_only=True)
+            context._managed_collection_login = False
             if platform not in {'web','reddit'}:
                 return await check_session(context,expected_revision=saved['session_revision'])
             return {"status":"partial","platform":platform,"account":account,"session_validity":"saved_unverified",
                     "message":"会话已保存；该站点尚无专用远端认证校验。"}
         finally:
+            context._managed_collection_login = False
             self.waiting.pop(context.job_id, None)
 
 

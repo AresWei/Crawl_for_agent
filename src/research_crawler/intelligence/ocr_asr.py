@@ -125,7 +125,8 @@ def select_inputs(context, operation, bounds):
             raise ValueError("Source job selection exceeds 10000 observations")
         found = set()
         for offset in range(0, 10000, 1000):
-            rows = context.store.observations(source_job, limit=1000, offset=offset)
+            rows = context.store.observations(source_job, limit=1000, offset=offset,
+                revision=context.params.get("source_records_revision"))
             for row in rows:
                 if selected and row["record_key"] not in selected:
                     continue

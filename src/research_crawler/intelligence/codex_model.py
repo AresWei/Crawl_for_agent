@@ -10,6 +10,7 @@ import json
 import math
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import time
@@ -17,15 +18,48 @@ import uuid
 import psutil
 from jsonschema import Draft202012Validator, ValidationError
 from ..core.paths import AppPaths
-from .local_model import LocalModelUnavailable,ModelCompletion
+from .model_types import LocalModelUnavailable,ModelCompletion
 
-MODEL_ID='codex-chatgpt-default'
+MODEL_ID='gpt-6.3-astra'
+REASONING_EFFORT='max'
 PROVIDER='codex_chatgpt'
-# Public snapshot: use an explicit installation path or the system PATH.
-DEFAULT_EXE=Path(os.environ.get('RESEARCH_CODEX_EXE') or shutil.which('codex.exe') or shutil.which('codex') or 'codex.exe')
 DISABLED_FEATURES=('shell_tool','unified_exec','browser_use','browser_use_external','browser_use_full_cdp_access',
     'computer_use','apps','multi_agent','multi_agent_v2','hooks','skill_mcp_dependency_install',
     'plugins','plugin_discovery_prefetch','remote_plugin','skill_search','daemon_auto_start')
+
+
+def desktop_executable(local_app_data):
+    """Prefer the current versioned desktop CLI over the legacy flat binary."""
+    bins = Path(local_app_data) / 'OpenAI' / 'Codex' / 'bin'
+    versions = []
+    try:
+        for folder in bins.iterdir():
+            if not re.fullmatch(r'[a-fA-F0-9]{12,64}', folder.name) or folder.is_symlink():
+                continue
+            candidate = folder / 'codex.exe'
+            try:
+                if candidate.is_file():
+                    versions.append((candidate.stat().st_mtime_ns, folder.name, candidate))
+            except OSError:
+                continue
+    except OSError:
+        pass
+    if versions:
+        return max(versions)[2].resolve()
+    legacy = bins / 'codex.exe'
+    return legacy.resolve() if legacy.is_file() else None
+
+
+def resolve_codex_executable(executable=None):
+    if executable is not None:
+        return Path(executable).resolve()
+    installed = shutil.which('codex.exe' if os.name == 'nt' else 'codex')
+    if installed:
+        return Path(installed).resolve()
+    if os.name == 'nt':
+        local_app_data = os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData' / 'Local'
+        return desktop_executable(local_app_data)
+    return None
 
 
 def child_environment(root):
@@ -86,7 +120,7 @@ def _event(value):
 class CodexModelClient:
     def __init__(self,project_root=None,*,timeout=120.0,executable=None,max_output_bytes=65536,max_event_bytes=1048576,max_input_chars=200000):
         self.root=AppPaths.discover(project_root).root
-        self.executable=Path(executable or DEFAULT_EXE).resolve()
+        self.executable=resolve_codex_executable(executable)
         if type(timeout) not in (int,float) or not math.isfinite(timeout) or not 1<=timeout<=600:raise ValueError('Invalid Codex timeout')
         self.timeout=float(timeout)
         if type(max_output_bytes) is not int or not 1024<=max_output_bytes<=262144:raise ValueError('Invalid final output byte limit')
@@ -109,13 +143,14 @@ class CodexModelClient:
 
     @property
     def cache_identity(self):
-        if not self._version or not self._authenticated:return None
+        if self.executable is None or not self._version or not self._authenticated:return None
         try:stat=self.executable.stat()
         except OSError:return None
         if (stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns)!=self._version_stat:return None
         return {'provider':PROVIDER,'model_id':MODEL_ID,'actual_server_model':'not_reported',
             'executable':str(self.executable),'executable_stat':[stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns],
             'cli_version':self._version,'auth_method':'chatgpt','network_required':True,
+            'requested_reasoning_effort':REASONING_EFFORT,
             'account_quota_used':True,'api_key_used':False}
 
     async def _run(self,args,*,cwd,stdin=b'',timeout=10,folder=None,final_path=None):
@@ -200,6 +235,8 @@ class CodexModelClient:
 
     async def _ready(self):
         self._authenticated=False
+        if self.executable is None:
+            raise LocalModelUnavailable('Codex CLI not found on PATH or in the Desktop installation')
         try:
             stat=self.executable.stat();signature=(stat.st_size,stat.st_mtime_ns,stat.st_ctime_ns)
             if signature!=self._version_stat:
@@ -219,7 +256,7 @@ class CodexModelClient:
         try:
             if not self.cache_identity:await self._ready()
             return {'available':True,'provider':PROVIDER,'status':'authenticated','model_id':MODEL_ID,
-                'models':[{'id':MODEL_ID}],'cache_identity':self.cache_identity,'network_required':True,
+                'models':[{'id':MODEL_ID,'requested_reasoning_effort':REASONING_EFFORT}],'cache_identity':self.cache_identity,'network_required':True,
                 'network_validated':False,'quota_checked':False,'account_quota_used':True,'api_key_used':False}
         except LocalModelUnavailable as exc:
             return {'available':False,'provider':PROVIDER,'status':'unavailable','reason':str(exc),'api_fallback':False}
@@ -250,10 +287,11 @@ class CodexModelClient:
         def save():receipt.write_text(json.dumps(metadata,ensure_ascii=False,indent=2),encoding='utf-8')
         save()
         args=['exec','--ignore-user-config','--ephemeral','--skip-git-repo-check','--json','--color','never',
-            '-C',str(cwd),'--sandbox','read-only','-o',str(final)]
+            '-C',str(cwd),'--sandbox','read-only','-o',str(final),'--model',MODEL_ID]
         for feature in DISABLED_FEATURES:args+=['--disable',feature]
         for option in ('forced_login_method="chatgpt"','web_search="disabled"','project_doc_max_bytes=0',
-                       'approval_policy="never"','mcp_servers={}','model_provider="openai"'):
+                       'approval_policy="never"','mcp_servers={}','model_provider="openai"',
+                       f'model_reasoning_effort="{REASONING_EFFORT}"'):
             args+=['-c',option]
         if schema is not None:
             schema_path=folder/'output-schema.json';schema_path.write_text(json.dumps(schema,ensure_ascii=False),encoding='utf-8')
@@ -279,7 +317,8 @@ class CodexModelClient:
             usage=dict(completed[0].get('usage') or {})
             usage.update(provider=PROVIDER,account_quota_used=True,api_key_used=False,offline=False,
                 receipt=str(receipt),requested_max_tokens=max_tokens,token_limit_enforcement='soft_prompt_only',
-                actual_server_model='not_reported',finish_reason_source='cli_turn_completed')
+                actual_server_model='not_reported',requested_reasoning_effort=REASONING_EFFORT,
+                finish_reason_source='cli_turn_completed')
             usage['prompt_tokens']=usage.get('input_tokens',0);usage['completion_tokens']=usage.get('output_tokens',0)
             usage['total_tokens']=usage['prompt_tokens']+usage['completion_tokens']
             metadata.update(status='completed',usage=usage,latency_ms=round((time.perf_counter()-started)*1000,3));save()

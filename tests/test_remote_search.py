@@ -9,7 +9,7 @@ from research_crawler.adapters.discovery import fetch_sources, research_answer
 from research_crawler.core.jobs import JobRunner
 from research_crawler.core.paths import AppPaths
 from research_crawler.core.store import Store
-from research_crawler.intelligence.local_model import ModelCompletion, LocalModelUnavailable
+from research_crawler.intelligence.model_types import ModelCompletion, LocalModelUnavailable
 from research_crawler.search.remote import SearchProviderError, parse_results, search_web
 
 
@@ -132,7 +132,9 @@ async def test_research_answer_uses_fetched_page_and_immutable_source_reference(
     handler = partial(research_answer, search_handler=partial(search_web, provider_fetch=provider),
                       source_handler=partial(fetch_sources, session_factory=SourceSession), model_factory=Model)
     store, runner = runtime(tmp_path, handler, "research.answer")
-    job = store.create_job("research.answer", {"query": "telescope", "question": "观测到了什么？", "limit": 1, "fetch_top": 1})
+    params = {"query": "telescope", "question": "观测到了什么？", "limit": 1, "fetch_top": 1,
+              "answer_backend": "codex", "evidence_selection": "lexical"}
+    job = store.create_job("research.answer", params)
     result = await runner.run(job["id"])
     assert result["status"] == "complete", result
     summary = result["summary"]
@@ -148,7 +150,7 @@ async def test_research_answer_uses_fetched_page_and_immutable_source_reference(
     span = evidence["excerpt_range"]
     assert evidence["excerpt"] == payload[evidence["excerpt_field"]][span["start"]:span["end"]]
     assert evidence["reference"] != evidence["discovery_reference"]
-    assert store.job(job["id"])["params"] == {"query": "telescope", "question": "观测到了什么？", "limit": 1, "fetch_top": 1}
+    assert store.job(job["id"])["params"] == {**params, "_collection_identity_version": 1}
 
 
 @pytest.mark.asyncio
@@ -181,9 +183,10 @@ async def test_resume_after_model_unavailable_reuses_sources_and_rejects_invalid
     handler = partial(research_answer, search_handler=partial(search_web, provider_fetch=provider),
                       source_handler=partial(fetch_sources, session_factory=Source), model_factory=BrokenModel)
     store, runner = runtime(tmp_path, handler, "research.answer")
-    job = store.create_job("research.answer", {"query": "telescope", "limit": 1})
+    job = store.create_job("research.answer", {"query": "telescope", "limit": 1,
+                                               "answer_backend": "codex", "evidence_selection": "lexical"})
     first = await runner.run(job["id"])
-    assert first["status"] == "partial" and first["summary"]["answer_status"] == "local_model_unavailable"
+    assert first["status"] == "partial" and first["summary"]["answer_status"] == "codex_account_unavailable"
     assert len(first["summary"]["evidence"]) == 1
     class InvalidModel(Model):
         async def complete(self, *args, **kwargs):

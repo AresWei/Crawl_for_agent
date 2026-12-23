@@ -30,142 +30,159 @@ from typing import Dict, List
 # Adaptation: no global config; media candidates returned to shared manager.
 
 
-# 小红书视频 CDN：origin_video_key 拼在此域名后可拿到无水印源片
-XHS_VIDEO_CDN_HOST = "https://sns-video-bd.xhscdn.com"
-
-
 def _as_dict(value) -> Dict:
-    """接口响应里同名字段可能是字符串或 None，统一收敛为 dict"""
     return value if isinstance(value, dict) else {}
 
 
-def _extract_origin_video_key(video_dict: Dict) -> str:
-    """从 video.consumer 中取无水印源片 key（兼容 snake_case 与 camelCase）"""
-    consumer = _as_dict(video_dict.get("consumer"))
-    return consumer.get("origin_video_key") or consumer.get("originVideoKey") or ""
-
-
-def _to_int(value, default: int = 0) -> int:
-    """接口偶尔把 height/bitrate 返回成字符串，排序前统一转 int"""
+def _to_int(value, default=0):
     try:
-        return int(value)
+        return max(0, int(value))
     except (TypeError, ValueError):
         return default
 
 
-def _stream_quality_key(item: Dict) -> tuple:
-    """分档排序 key：分辨率优先，其次平均码率"""
-    return (_to_int(item.get("height")), _to_int(item.get("avg_bitrate")))
+def _direct_url(value):
+    """Only absolute URLs actually present in the selected platform response."""
+    from urllib.parse import urlsplit
+    if not isinstance(value, str):
+        return ''
+    try:
+        parts = urlsplit(value)
+        return value if parts.scheme in {'https', 'http'} and parts.hostname and not parts.username and not parts.password else ''
+    except ValueError:
+        return ''
 
 
-def _iter_stream_items(stream: Dict) -> List[Dict]:
-    """摊平 stream 下的全部分档条目。
-
-    分档名上游换过两代：早期按编码命名（h264/h265/av1），现在按内部档位命名
-    （EF4/EF5/EF6/EF7）。这里刻意不写死任何分档名——凡是列表都当候选，
-    以后再改名也不会像 ``stream["h264"]`` 那样静默取空。
-    """
-    return [
-        item
-        for bucket in stream.values()
-        if isinstance(bucket, list)
-        for item in bucket
-        if isinstance(item, dict) and item.get("master_url")
-    ]
+def _rank(item):
+    width, height = item.get('width', 0), item.get('height', 0)
+    return (item.get('representation_kind') != 'preview', bool(height), height,
+            width * height, item.get('bitrate', 0))
 
 
-def extract_video_urls(note_item: Dict, international: bool = False) -> List[str]:
-    """提取视频地址候选列表，按可用性排序。
+def stream_representations(stream, field):
+    result = []
+    for bucket, items in _as_dict(stream).items():
+        if not isinstance(items, list):
+            continue
+        for index, item in enumerate(items):
+            if not isinstance(item, dict) or not _direct_url(item.get('master_url')):
+                continue
+            rep = {'url': item['master_url'], 'source_field': f'{field}.{bucket}[{index}].master_url',
+                   'representation_kind': 'platform_version',
+                   'quality': str(bucket)[:80],
+                   'backup_urls': list(dict.fromkeys(value for value in item.get('backup_urls', [])
+                       if _direct_url(value))) if isinstance(item.get('backup_urls'), list) else []}
+            for source, target in [('width', 'width'), ('height', 'height'), ('avg_bitrate', 'bitrate')]:
+                if _to_int(item.get(source)):
+                    rep[target] = _to_int(item[source])
+            if isinstance(item.get('codec'), str):
+                rep['codec'] = item['codec'][:80]
+            result.append(rep)
+    return sorted(result, key=_rank, reverse=True)
 
-    优先无水印源片（origin_video_key），其余按清晰度从高到低排。
-    同一分档内含多个分辨率（720P→4K），取最高的作主地址，其余交给下载器回退。
-    国际版（rednote）的 CDN 域名与国内不同，不能拼接 xhscdn 域名。
-    """
-    if note_item.get("type") != "video":
+
+def video_representations(note_item):
+    if note_item.get('type') != 'video':
         return []
-
-    video_dict = _as_dict(note_item.get("video"))
-    if not video_dict:
-        return []
-
-    urls: List[str] = []
-    origin_video_key = _extract_origin_video_key(video_dict)
-    if origin_video_key and not international:
-        urls.append(f"{XHS_VIDEO_CDN_HOST}/{origin_video_key}")
-
-    stream = _as_dict(_as_dict(video_dict.get("media")).get("stream"))
-    ranked = sorted(_iter_stream_items(stream), key=_stream_quality_key, reverse=True)
-    for item in ranked:
-        master_url = item["master_url"]
-        if master_url not in urls:
-            urls.append(master_url)
-
-    return urls
+    video = _as_dict(note_item.get('video'))
+    # A private/object key is not a returned URL. Never construct a CDN URL or
+    # claim that a variant is the creator's original/watermark-free file.
+    return stream_representations(_as_dict(video.get('media')).get('stream'), 'video.media.stream')
 
 
-def _image_url_of(image_item) -> str:
-    if not isinstance(image_item, dict):
-        return ""
-    url = image_item.get("url_default") or image_item.get("url") or ""
-    return url if isinstance(url, str) else ""
+def image_representations(image_item, field='image'):
+    image_item = _as_dict(image_item)
+    result, seen = [], set()
+    for index, item in enumerate(image_item.get('info_list') or []):
+        if not isinstance(item, dict) or not _direct_url(item.get('url')):
+            continue
+        rep = {'url': item['url'], 'backup_urls': [], 'source_field': f'{field}.info_list[{index}].url',
+               'representation_kind': 'platform_version'}
+        # Per-variant dimensions only. Parent image dimensions may describe an
+        # upstream image rather than the transformed URL and cannot rank it.
+        for key in ('width', 'height'):
+            if _to_int(item.get(key)):
+                rep[key] = _to_int(item[key])
+        if isinstance(item.get('image_scene'), str):
+            rep['quality'] = item['image_scene'][:80]
+        result.append(rep); seen.add(rep['url'])
+    for key in ('url_default', 'url', 'url_pre'):
+        url = _direct_url(image_item.get(key))
+        if url and url not in seen:
+            result.append({'url': url, 'backup_urls': [], 'source_field': f'{field}.{key}',
+                'representation_kind': 'preview' if key == 'url_pre' else 'platform_version'})
+            seen.add(url)
+    return sorted(result, key=_rank, reverse=True)
+
+
+def candidate(representations, kind, **fields):
+    if not representations:
+        return None
+    return {'candidate_schema_version': 2, 'kind': kind, 'url': representations[0]['url'],
+            'representations': representations, **fields}
+
+
+def missing_candidate(kind, reason, **fields):
+    return {'candidate_schema_version': 2, 'kind': kind, 'availability': 'missing',
+            'missing_reason': reason, **fields}
+
+
+def media_coverage(items):
+    """Candidate availability only; this does not certify downloaded bytes."""
+    missing = [{'kind': item['kind'], 'reason': item['missing_reason'],
+                **({'index': item['index']} if 'index' in item else {})}
+               for item in items if item.get('availability') == 'missing']
+    return {'media_expected_count': len(items), 'media_missing_count': len(missing),
+            'media_complete': not missing, 'media_missing': missing}
+
+
+def build_media_items(note_item):
+    result = []
+    if note_item.get('type') == 'video':
+        cover = _as_dict(_as_dict(note_item.get('video')).get('cover')) or _as_dict(note_item.get('cover'))
+        cover_reps = image_representations(cover, 'cover')
+        if not cover_reps:
+            images = note_item.get('image_list') or []
+            cover_reps = image_representations(images[0], 'image_list[0]') if images else []
+        video = candidate(video_representations(note_item), 'video') or missing_candidate('video', 'video_url_unavailable')
+        for value in (candidate(cover_reps, 'image', role='cover'), video):
+            if value: result.append(value)
+    else:
+        for index, image in enumerate(note_item.get('image_list') or [], 1):
+            if not isinstance(image, dict): continue
+            reps = image_representations(image, f'image_list[{index-1}]')
+            still = candidate(reps, 'image', index=index)
+            if still: result.append(still)
+            if image.get('live_photo'):
+                motion = stream_representations(image.get('stream'), f'image_list[{index-1}].stream')
+                live = candidate(motion, 'live_photo', index=index,
+                    **({'image_url': reps[0]['url'], 'image_representations': reps} if reps else {}))
+                result.append(live or missing_candidate('live_photo', 'live_photo_video_unavailable', index=index))
+    return result
+
+
+def extract_video_urls(note_item: Dict, international=False) -> List[str]:
+    return [item['url'] for item in video_representations(note_item)]
+
+
+def _image_url_of(image_item):
+    reps = image_representations(image_item)
+    return reps[0]['url'] if reps else ''
 
 
 def extract_image_urls(note_item: Dict) -> List[str]:
-    """提取图文笔记的图片地址（按原始顺序）"""
-    return [
-        url
-        for image_item in note_item.get("image_list") or []
-        if (url := _image_url_of(image_item))
-    ]
+    return [url for image in note_item.get('image_list') or [] if (url := _image_url_of(image))]
 
 
 def extract_live_photo_video_urls(image_item: Dict) -> List[str]:
-    """提取 Web 实况图片自身的 stream，保留清晰度与 CDN 备用地址。
-
-    HTML 详情经 XiaoHongShuExtractor 转为 snake_case 后，与 feed 的字段一致。
-    不使用笔记顶层 video，也不从图片 file_id 猜测视频原片地址。
-    网页流可能包含平台水印，下载时保留服务端提供的原始内容。
-    """
-    if not isinstance(image_item, dict) or not image_item.get("live_photo"):
-        return []
-
-    stream = _as_dict(image_item.get("stream"))
-    ranked = sorted(_iter_stream_items(stream), key=_stream_quality_key, reverse=True)
-    urls: List[str] = []
-    for item in ranked:
-        backups = item.get("backup_urls")
-        candidates = [item["master_url"]] + (backups if isinstance(backups, list) else [])
-        for url in candidates:
-            if not isinstance(url, str) or not url:
-                continue
-            if url.startswith("//"):
-                url = f"https:{url}"
-            if url not in urls:
-                urls.append(url)
-    return urls
+    if not isinstance(image_item, dict) or not image_item.get('live_photo'): return []
+    # Legacy presentation field only; downloads consume structured candidates.
+    return list(dict.fromkeys(url for item in stream_representations(image_item.get('stream'), 'image.stream')
+        for url in [item['url'], *item['backup_urls']]))
 
 
 def extract_cover_url(note_item: Dict) -> str:
-    """提取封面地址。
-
-    小红书不同接口返回的封面字段位置不一致，这里按可靠性依次兜底；
-    视频笔记的 image_list 通常就是封面图，作为最后兜底。
-    """
-    video_dict = _as_dict(note_item.get("video"))
-    cover_dict = _as_dict(note_item.get("cover"))
-    video_cover = _as_dict(video_dict.get("cover"))
-
-    candidates = [
-        video_cover.get("url_default"),
-        video_cover.get("url"),
-        cover_dict.get("url_default"),
-        cover_dict.get("url"),
-    ]
-    for candidate in candidates:
-        if candidate:
-            return candidate
-
+    if note_item.get('type') == 'video':
+        return next((item['url'] for item in build_media_items(note_item) if item.get('role') == 'cover'), '')
     images = extract_image_urls(note_item)
-    return images[0] if images else ""
-
-
+    return images[0] if images else ''

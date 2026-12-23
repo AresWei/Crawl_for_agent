@@ -96,7 +96,7 @@ def review_payload(packets):
         str(citation):contexts[citation] for citation in sorted(repeated)}}
 
 
-async def review_claims(model, claims, evidence):
+async def review_claims(model, claims, evidence, *, saved_receipt=None):
     if not claims:
         return {'accepted':[],'rejected':[],'checks':[],'model_review_used':False}
     packets=review_packets(claims,evidence)
@@ -120,41 +120,63 @@ async def review_claims(model, claims, evidence):
          'otherwise unsupported or uncertain. No missing/duplicate assertion or claim indices. '
          'Keep each assertion reason under 20 words and whole-claim reason under 20 words. Return JSON only.'},
         {'role':'user','content':json.dumps(payload,ensure_ascii=False)}]
+    request_sha256=hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+    envelope={'review_contract':CONTRACT,'request_sha256':request_sha256,
+              'request_input_chars':sum(len(message['content']) for message in messages),
+              'context_transport':'deduplicated_veto_only' if 'contradiction_contexts' in payload else 'inline_per_claim',
+              'semantic_accuracy_proven':False}
+    if (isinstance(saved_receipt,dict) and saved_receipt.get('review_contract')==CONTRACT
+            and saved_receipt.get('request_sha256')==request_sha256
+            and isinstance(saved_receipt.get('raw_output'),str)
+            and isinstance(saved_receipt.get('usage'),dict)
+            and type(saved_receipt.get('latency_ms')) in {int,float}):
+        try:
+            parsed=_parse_review(saved_receipt['raw_output'],claims,packets)
+        except SupportReviewError:
+            pass  # Malformed saved receipts are misses, not publishable proof.
+        else:
+            return {**parsed,**envelope,'usage':saved_receipt['usage'],
+                    'latency_ms':saved_receipt['latency_ms'],'reused_initial_review':True}
     result=await model.complete(messages,
         max_tokens=1024,temperature=0,response_format=schema)
     if result.finish_reason=='length':
         raise SupportReviewError('truncated_support_review',result.text)
+    parsed=_parse_review(result.text,claims,packets)
+    return {**parsed,**envelope,'usage':result.usage,'latency_ms':result.latency_ms}
+
+
+def _parse_review(raw_output,claims,packets):
     try:
-        value=json.loads(result.text)
+        value=json.loads(raw_output)
     except (ValueError,TypeError):
-        raise SupportReviewError('invalid_support_review_json',result.text) from None
+        raise SupportReviewError('invalid_support_review_json',raw_output) from None
     checks=value.get('checks') if isinstance(value,dict) else None
     if not isinstance(checks,list) or len(checks)!=len(claims):
-        raise SupportReviewError('incomplete_support_review',result.text)
+        raise SupportReviewError('incomplete_support_review',raw_output)
     mapping={}
     for check in checks:
         if not isinstance(check,dict) or type(check.get('claim')) is not int or check['claim'] not in range(len(claims)) or check['claim'] in mapping:
-            raise SupportReviewError('invalid_support_review_index',result.text)
+            raise SupportReviewError('invalid_support_review_index',raw_output)
         if check.get('verdict') not in ('supported','unsupported','uncertain') or not isinstance(check.get('reason'),str):
-            raise SupportReviewError('invalid_support_review_verdict',result.text)
+            raise SupportReviewError('invalid_support_review_verdict',raw_output)
         packet=packets[check['claim']];atoms=check.get('assertion_checks')
         if not isinstance(atoms,list) or len(atoms)!=len(packet['assertion_units']):
-            raise SupportReviewError('incomplete_assertion_review',result.text)
+            raise SupportReviewError('incomplete_assertion_review',raw_output)
         seen=set();all_supported=True
         for atom in atoms:
             if (not isinstance(atom,dict) or type(atom.get('assertion')) is not int or
                 atom['assertion'] not in range(len(packet['assertion_units'])) or atom['assertion'] in seen):
-                raise SupportReviewError('invalid_assertion_review_index',result.text)
+                raise SupportReviewError('invalid_assertion_review_index',raw_output)
             seen.add(atom['assertion'])
             ids=atom.get('support_ids')
             if (not isinstance(ids,list) or any(type(i) is not int or i not in range(len(packet['positive_supports'])) for i in ids)
                 or len(ids)!=len(set(ids)) or atom.get('verdict') not in VERDICTS or not isinstance(atom.get('reason'),str)):
-                raise SupportReviewError('invalid_assertion_support_review',result.text)
+                raise SupportReviewError('invalid_assertion_support_review',raw_output)
             if atom['verdict']=='supported' and not ids:
-                raise SupportReviewError('supported_assertion_without_selected_support',result.text)
+                raise SupportReviewError('supported_assertion_without_selected_support',raw_output)
             all_supported &= atom['verdict']=='supported'
         if type(check.get('context_conflict')) is not bool:
-            raise SupportReviewError('missing_context_conflict_review',result.text)
+            raise SupportReviewError('missing_context_conflict_review',raw_output)
         # The model cannot override a rejected component with a positive total.
         if check['verdict']=='supported' and (not all_supported or check['context_conflict']):
             check={**check,'reported_verdict':'supported','verdict':'unsupported',
@@ -162,9 +184,5 @@ async def review_claims(model, claims, evidence):
         mapping[check['claim']]=check
     return {'accepted':[c for i,c in enumerate(claims) if mapping[i]['verdict']=='supported'],
             'rejected':[{'claim':c,'review':mapping[i]} for i,c in enumerate(claims) if mapping[i]['verdict']!='supported'],
-            'checks':[mapping[i] for i in range(len(claims))],'model_review_used':True,'usage':result.usage,'latency_ms':result.latency_ms,
-            'review_contract':CONTRACT,'raw_output':result.text,
-            'request_sha256':hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True).encode()).hexdigest(),
-            'request_input_chars':sum(len(message['content']) for message in messages),
-            'context_transport':'deduplicated_veto_only' if 'contradiction_contexts' in payload else 'inline_per_claim',
-            'semantic_accuracy_proven':False}
+            'checks':[mapping[i] for i in range(len(claims))],
+            'model_review_used':True,'raw_output':raw_output}

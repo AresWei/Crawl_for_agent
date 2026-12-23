@@ -259,11 +259,6 @@ class BrowserDownloads:
                     await cdp.detach()
                 except Exception:
                     pass
-        # Only GUID files within the newly-created owned directory are removed.
-        for path in self.temporary.glob("*"):
-            if path.is_file() and not path.is_symlink():
-                path.unlink(missing_ok=True)
-        self.temporary.rmdir()
         receipt = {"schema": "research-crawler.browser-downloads.v1", "job_id": self.ctx.job_id,
             "downloads": self.snapshot(), "network_bytes": self.budget.bytes,
             "budget_reason": self.budget.reason,
@@ -271,3 +266,14 @@ class BrowserDownloads:
         temporary = self.receipt_path.with_suffix(".json.tmp")
         temporary.write_text(json.dumps(receipt, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         temporary.replace(self.receipt_path)
+
+    def cleanup_staging(self):
+        # Chromium on Windows can recreate the partial file after cancellation
+        # until the owned browser has finished shutting down.
+        if self.temporary.resolve() != self.temporary or self.temporary.is_junction():
+            raise ValueError("Unsafe browser download staging directory")
+        for path in self.temporary.glob("*"):
+            if path.is_file() and not path.is_symlink():
+                path.unlink(missing_ok=True)
+        if self.temporary.exists():
+            self.temporary.rmdir()

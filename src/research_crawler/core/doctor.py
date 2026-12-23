@@ -22,8 +22,7 @@ HASH_LIMIT = 32 * 1024 * 1024
 ENV_PATHS = ("TEMP", "TMP", "PIP_CACHE_DIR", "UV_CACHE_DIR", "PLAYWRIGHT_BROWSERS_PATH",
              "HF_HOME", "TORCH_HOME", "XDG_CACHE_HOME", "NLTK_DATA")
 ASSET_MANIFESTS = ("runtime/media-model-manifest.json", "runtime/semantic-model-manifest.json",
-                   "runtime/semantic-topic-manifest.json", "runtime/vision-model-manifest.json",
-                   "runtime/creation-manifest.json", "artifacts/model-download-manifest.json")
+                   "runtime/semantic-topic-manifest.json")
 
 
 def _now():
@@ -166,9 +165,7 @@ def dependency_checks(root, packages):
 
 def asset_inventory(root):
     assets = []
-    optional = ('artifacts/model-qwen8b-download-manifest.json', 'artifacts/model-instruct4b-download-manifest.json',
-                'runtime/creation-instruction-manifest.json')
-    manifests = ASSET_MANIFESTS + tuple(name for name in optional if (root / name).exists())
+    manifests = ASSET_MANIFESTS
     for name in manifests:
         try:
             document = _json(root, name)
@@ -178,13 +175,6 @@ def asset_inventory(root):
                 if isinstance(value, dict):
                     if isinstance(value.get("path"), str) and isinstance(value.get("sha256"), str):
                         item = {"path": value["path"], "recorded_sha256": value["sha256"], "hash_verified_now": False}
-                        if name == 'runtime/creation-instruction-manifest.json':
-                            for role in ('model', 'encoders'):
-                                if value is document.get(role):
-                                    item['role'] = role
-                                    for key in ('license', 'source_path', 'source_sha256', 'source_revision'):
-                                        if isinstance(value.get(key), str):
-                                            item[key] = value[key]
                         try:
                             path = _inside(root, value["path"])
                             item.update(present=path.is_file(), actual_bytes=path.stat().st_size)

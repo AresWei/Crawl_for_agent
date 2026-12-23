@@ -42,8 +42,18 @@ class Record:
         value = canonical_json([self.source, self.kind, self.native_id])
         return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
+    def _serialized_version(self) -> tuple[str, str]:
+        """Hash the exact payload snapshot being written, not a later dict read."""
+        payload = canonical_json(self.payload)
+        dates = canonical_json({"source_date": self.source_date, "source_date_field": self.source_date_field})
+        # canonical_json sorts payload before both date keys. Stream that same
+        # object, omitting the second opening brace, without a second large copy.
+        digest = hashlib.sha256(b'{"payload":')
+        digest.update(payload.encode("utf-8"))
+        digest.update(b",")
+        digest.update(dates[1:].encode("utf-8"))
+        return payload, digest.hexdigest()
+
     @property
     def content_hash(self) -> str:
-        value = canonical_json({"payload": self.payload, "source_date": self.source_date,
-                                "source_date_field": self.source_date_field})
-        return hashlib.sha256(value.encode("utf-8")).hexdigest()
+        return self._serialized_version()[1]

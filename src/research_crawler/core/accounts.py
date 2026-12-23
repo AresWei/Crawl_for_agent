@@ -143,9 +143,12 @@ class AccountStore:
         path = self.paths.profile(platform, account) / "account.json"
         if not path.is_file():
             raise KeyError(account)
-        return json.loads(path.read_text(encoding="utf-8"))
+        from .collection_identity import collection_metadata
+        return collection_metadata(json.loads(path.read_text(encoding="utf-8")))
 
     def create(self, platform: str, account: str, *, domains: list[str] | None = None) -> dict:
+        from .collection_identity import reject_protected_account
+        reject_protected_account(account)
         folder = self.paths.profile(platform, account)
         if platform == "web":
             if (folder/'account.json').exists():return self.info(platform,account)
@@ -168,7 +171,7 @@ class AccountStore:
         temporary.write_text(json.dumps(info, ensure_ascii=False, indent=2), encoding="utf-8")
         temporary.replace(folder / "account.json")
 
-    def save(self, platform: str, account: str, state: dict, *, domains=None) -> dict:
+    def save(self, platform: str, account: str, state: dict, *, domains=None, collection_only=False) -> dict:
         self.create(platform, account, domains=domains)
         filtered = scoped_state(state, self.domains(platform, account))
         if not filtered["cookies"] and not filtered["origins"]:
@@ -184,8 +187,12 @@ class AccountStore:
             info.update(status="saved_unverified", saved_at=utcnow(), cookie_count=len(filtered["cookies"]),
                         session_revision=uuid.uuid4().hex)
             info.pop('validation',None)
+            info.pop('collection_approval', None)
+            if collection_only is True:
+                info['collection_approval'] = {'session_revision': info['session_revision'],
+                    'source': 'managed_login', 'approved_at': utcnow()}
             self._write_info(folder, info)
-        return info
+        return self.info(platform, account)
 
     def validation_revision(self,platform,account):
         info=self.info(platform,account)
@@ -248,7 +255,8 @@ class AccountStore:
         return jar
 
     def list(self) -> list[dict]:
-        return [json.loads(path.read_text(encoding="utf-8"))
+        from .collection_identity import collection_metadata
+        return [collection_metadata(json.loads(path.read_text(encoding="utf-8")))
                 for path in sorted((self.paths.root / "state/profiles").glob("*/*/account.json"))]
 
     def revoke(self, platform: str, account: str) -> dict:
@@ -259,6 +267,7 @@ class AccountStore:
                 (folder / name).unlink(missing_ok=True)
             info.update(status="revoked", cookie_count=0, revoked_at=utcnow(),session_revision=uuid.uuid4().hex)
             info.pop('validation',None)
+            info.pop('collection_approval', None)
             self._write_info(folder, info)
         return info
 

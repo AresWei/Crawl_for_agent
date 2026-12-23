@@ -36,6 +36,8 @@ def _bounded(params, name, default, maximum):
 
 def settings(params, mapping):
     target = params.get("url", params.get("domain", ""))
+    if not target and isinstance(params.get("urls"), list) and len(params["urls"]) == 1:
+        target = params["urls"][0]  # The spelling every other task uses.
     if not isinstance(target, str) or not target.strip():
         raise ValueError("Supply a website url or domain")
     target = canonical_url(target if "://" in target else "https://" + target)

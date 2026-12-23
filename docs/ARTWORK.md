@@ -1,8 +1,8 @@
 # Generated concept artwork / 生成概念配图
 
-Five images generated with the built-in image-generation tool on 2026-11-07. The collection illustrates the project identity, research workflow, platform content, agent integration, and evidence library. These are concept illustrations rather than application screenshots or exact architecture diagrams. Original generated PNGs are used without image editing. The tool does not expose a selectable model identifier.
+Five images generated with the built-in image-generation tool on 2026-11-07. A sixth, `grok-x-research.png`, was added later for the Grok section; its prompt was not recorded. The collection illustrates the project identity, research workflow, platform content, agent integration, and evidence library. These are concept illustrations rather than application screenshots or exact architecture diagrams. Original generated PNGs are used without image editing. The tool does not expose a selectable model identifier.
 
-2026-11-07 使用内置生图生成五张配图，分别呈现项目定位、研究流程、平台内容、Agent 接入和证据资料库。统一采用深绿、象牙白、磨砂玻璃与铜色细节。图片为概念插画，区别于产品截图和精确架构图；工具未提供可选择的模型编号。
+2026-11-07 使用内置生图生成五张配图，分别呈现项目定位、研究流程、平台内容、Agent 接入和证据资料库。第六张 `grok-x-research.png` 是后来为 Grok 部分补的，没有留下提示词。统一采用深绿、象牙白、磨砂玻璃与铜色细节。图片为概念插画，区别于产品截图和精确架构图；工具未提供可选择的模型编号。
 
 ## agent-harness
 

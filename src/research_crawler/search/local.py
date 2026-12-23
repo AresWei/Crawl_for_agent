@@ -29,6 +29,7 @@ def _parameters(query: Any, limit: Any) -> tuple[str, int]:
 
 _CJK = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff"
 _CJK_RUN = re.compile(f"[{_CJK}]+")
+_BESIDE_CJK = re.compile(f"(?<=[{_CJK}])[A-Za-z0-9_]+|[A-Za-z0-9_]+(?=[{_CJK}])")
 _STOP_WORDS = frozenset("""的 了 是 在 和 与 及 或 有 也 都 就 而 被 把 对 从 到 为 以 于 上 下 中 吗 呢 吧 啊 什么 怎么 怎样 如何
     为什么 哪些 哪个 哪里 谁 多少 是否 可以 这个 那个 我们 你们 他们 一个 a an the of in on at to for and or is are was were be been do does did
     what which who whom whose when where why how that this these those it its as by with from can could should would will may""".split())
@@ -37,6 +38,11 @@ _STOP_WORDS = frozenset("""的 了 是 在 和 与 及 或 有 也 都 就 而 �
 def cjk_bigrams(text: str) -> str:
     """Overlapping character pairs, so a phrase query finds any Chinese, Japanese or Korean substring."""
     return " ".join(run[i:i + 2] for run in _CJK_RUN.findall(text) for i in range(len(run) - 1))
+
+
+def cjk_index(text: str) -> str:
+    """Character pairs plus the Latin words that touch them: a tokenizer reads "Python爬虫" as one word."""
+    return cjk_bigrams(text) + " " + " ".join(_BESIDE_CJK.findall(text))
 
 
 def _term(term: str) -> str:
@@ -48,7 +54,7 @@ def _term(term: str) -> str:
                 return ""  # A single character has no pair; the literal scan handles it.
             parts.append('{title_cjk body_cjk} : "' + cjk_bigrams(piece) + '"')
         elif re.search(r"\w", piece):
-            parts.append('{title body} : "' + piece.replace('"', '""') + '"')
+            parts.append('{title body title_cjk body_cjk} : "' + piece.replace('"', '""') + '"')
     return "(" + " AND ".join(parts) + ")" if parts else ""
 
 
@@ -122,7 +128,7 @@ class LocalSearch:
                 continue
             title = fields.get("title", "")
             body = "\n".join(value for name, value in fields.items() if name != "title")
-            batch.append((key, digest, canonical_json(fields), title, body, cjk_bigrams(title), cjk_bigrams(body)))
+            batch.append((key, digest, canonical_json(fields), title, body, cjk_index(title), cjk_index(body)))
             size += len(body)
             changed += 1
             if len(batch) >= 200 or size >= 2_000_000:
@@ -208,9 +214,11 @@ class LocalSearch:
                 if rows:
                     exclusions = " AND record_key NOT IN (" + ",".join("?" for _ in rows) + ")"
                     params.extend(row["record_key"] for row in rows)
-                params.append(limit - len(matches))
-                fallback = db.execute("SELECT * FROM search_local_fts WHERE " + predicates
-                    + exclusions + " ORDER BY record_key LIMIT ?", params)
+                # Titles first, then how much of the text the first word makes up.
+                params.extend([terms[0], terms[0], limit - len(matches)])
+                fallback = db.execute("SELECT * FROM search_local_fts WHERE " + predicates + exclusions
+                    + """ ORDER BY instr(lower(title),lower(?)) = 0,
+                          1.0 * length(replace(lower(body),lower(?),'')) / max(1,length(body)), record_key LIMIT ?""", params)
                 matches.extend((row, "literal_substring", terms) for row in fallback)
             if not matches:
                 # A question rarely appears word for word: rank by the meaningful words it shares.

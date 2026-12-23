@@ -23,7 +23,7 @@ def test_api_auth_real_job_persistence_and_export(tmp_path):
 
     runner.register("fixture", collect)
     app = create_app(tmp_path, runner_override=runner)
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         assert client.get("/api/jobs").status_code == 401
         token = (tmp_path / "state" / "api-token").read_text()
         headers = {"x-research-token": token}
@@ -64,7 +64,7 @@ def test_artifact_export_requires_auth_and_task_owned_path(tmp_path):
     runner.register("fixture", collect)
     job = store.create_job("fixture", {})
     asyncio.run(runner.run(job["id"]))
-    with TestClient(create_app(tmp_path, runner_override=runner)) as client:
+    with TestClient(create_app(tmp_path, runner_override=runner), base_url="http://127.0.0.1") as client:
         headers = {"x-research-token": (tmp_path / "state/api-token").read_text()}
         rows = {row["native_id"]: row for row in store.observations(job["id"])}
         url = f"/api/jobs/{job['id']}/files/{rows['inside']['record_key']}/0"
@@ -96,7 +96,7 @@ def test_workbench_reads_are_bounded_and_actions_use_observed_versions(tmp_path)
                    observed_at="2026-11-01T10:00:00+00:00")
     checkpoint = store.commit_page(source, "results", [*topics, first], next_cursor=1, exhausted=False)
 
-    with TestClient(create_app(tmp_path, runner_override=runner)) as client:
+    with TestClient(create_app(tmp_path, runner_override=runner), base_url="http://127.0.0.1") as client:
         base = f"/api/jobs/{source}"
         headers = {"x-research-token": (tmp_path / "state/api-token").read_text()}
         summary = client.get("/api/jobs?view=summary", headers=headers).json()["jobs"][0]
@@ -159,7 +159,7 @@ async def test_submit_and_resume_share_two_worker_limit(tmp_path):
     app = create_app(tmp_path, runner_override=runner)
     headers = {"x-research-token": (tmp_path / "state/api-token").read_text()}
     async with app.router.lifespan_context(app):
-        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver", headers=headers) as client:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://127.0.0.1", headers=headers) as client:
             replies = await asyncio.gather(
                 client.post("/api/jobs", json={"kind": "fixture"}),
                 client.post("/api/jobs", json={"kind": "fixture"}),
@@ -176,7 +176,7 @@ def test_web_api_accepts_raw_and_local_sources(tmp_path):
     import time
     source = tmp_path / 'source.html'
     source.write_text('<h1>Local evidence</h1><p>Persist this source.</p>', encoding='utf-8')
-    with TestClient(create_app(tmp_path)) as client:
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
         headers = {'x-research-token': (tmp_path / 'state/api-token').read_text()}
         for params in ({'raw_html':'<h1>Raw evidence</h1><p>Preserve this text.</p>','mode':'http'},
                        {'local_files':[str(source)],'mode':'http'}):

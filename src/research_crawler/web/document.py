@@ -2,6 +2,7 @@
 import json
 import re
 from dataclasses import asdict
+from pathlib import PurePosixPath
 from urllib.parse import urljoin, urlsplit, urldefrag
 
 from bs4 import BeautifulSoup, Comment
@@ -11,6 +12,7 @@ from . import chunking_strategy as chunks
 from .content_filter_strategy_lxml import PruningContentFilterLXML
 from .content_scraping_strategy import LXMLWebScrapingStrategy
 from .extraction_strategy import JsonCssExtractionStrategy, JsonLxmlExtractionStrategy, JsonXPathExtractionStrategy, RegexExtractionStrategy
+from .http_encoding import is_plain_text
 from .markdown_generation_strategy import DefaultMarkdownGenerator
 from .table_extraction import DefaultTableExtraction
 
@@ -108,6 +110,16 @@ def extract_text_document(document, url, params):
             "media": media, "media_candidates": media, "tables": [], "extracted": None, "entities": entities,
             "chunks": chunked, "chunk_source_ranges": source_ranges(document, chunked), "base_url": url,
             "text_document": True}
+
+
+def extract_source(document, url, params, *, mode, content_type=None, source_url=None):
+    """The one place that decides whether a source is a web page or text to keep as it is."""
+    if mode == "local":
+        suffix = PurePosixPath(urlsplit(source_url or url).path).suffix.lower()
+        content_type = ("text/xml" if suffix in {".xml", ".svg", ".rss", ".atom"} else
+                        "text/html" if suffix in {"", ".html", ".htm", ".xhtml", ".shtml", ".mhtml"} else "text/plain")
+    plain = mode in {"http", "local"} and is_plain_text(content_type, document)
+    return (extract_text_document if plain else extract_document)(document, url, params)
 
 
 def extract_document(document, url, params):

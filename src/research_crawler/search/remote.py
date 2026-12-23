@@ -14,6 +14,7 @@ from urllib.parse import parse_qs, urlencode, urljoin, urlsplit, urlunsplit
 import httpx
 from bs4 import BeautifulSoup
 
+from ..core.crawl_safety import CrawlAccessPaused, held_sites, isolate_sites
 from ..core.jobs import BudgetExceeded, JobContext
 from ..core.records import Record
 from ..core.sessions import budget_for, controlled, open_http
@@ -161,6 +162,10 @@ def scoped_context(parent: JobContext, params: dict) -> JobContext:
     if not hasattr(parent, "_http_clients"):
         parent._http_clients = {}
     child._http_clients = parent._http_clients
+    # The network boundary and the refused sites belong to the task, not to one of its stages.
+    child.kind = getattr(parent, 'kind', '')
+    if hasattr(parent, "_site_holds"):
+        child._site_holds = parent._site_holds
     return child
 
 
@@ -201,6 +206,7 @@ async def request_provider(context, provider: str, query: str) -> dict:
 
 async def search_web(context: JobContext, *, provider_fetch=request_provider) -> dict:
     query, limit, providers = parameters(context.params)
+    isolate_sites(context)
     checkpoint = await context.checkpoint("discovery_search")
     if checkpoint and checkpoint["exhausted"]:
         return dict(checkpoint["metadata"]["summary"])
@@ -253,6 +259,10 @@ async def search_web(context: JobContext, *, provider_fetch=request_provider) ->
             results = sorted(candidates, key=rank_candidate, reverse=True)[:limit]
             attempts.append({"provider": provider, "status": "complete", "returned": len(response["results"]),
                              **{k: v for k, v in response.items() if k != "results"}})
+        except CrawlAccessPaused as error:
+            if held_sites(context) is None:
+                raise
+            attempts.append({"provider": provider, "status": "unavailable", "reason": error.detail["reason"]})
         except (SearchProviderError, httpx.HTTPError, TimeoutError, BudgetExceeded) as exc:
             attempts.append({"provider": provider, "status": "unavailable", "reason": getattr(exc, "code", getattr(exc, "reason", type(exc).__name__))})
         failed = [p for p in attempts if p["status"] != "complete"]
@@ -270,6 +280,8 @@ async def search_web(context: JobContext, *, provider_fetch=request_provider) ->
     # Final commit also marks provider work complete when fewer results than requested exist.
     if not attempts:
         raise ValueError("No search provider was attempted")
+    if not results and held_sites(context) is not None:
+        raise held_sites(context)
     failed = [p for p in attempts if p["status"] != "complete"]
     summary = {**(checkpoint["metadata"]["summary"] if checkpoint else previous),
                "status": "partial" if failed else "complete", "providers": attempts, "provider_failures": failed,

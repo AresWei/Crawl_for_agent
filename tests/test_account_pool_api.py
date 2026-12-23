@@ -18,7 +18,7 @@ def test_pool_api_persists_pairs_masks_secrets_and_rejects_stale_edits(tmp_path)
         'domain':'.xiaohongshu.com','path':'/','expires':-1,'httpOnly':True,'secure':True,'sameSite':'Lax'}],'origins':[]})
     accounts.create('xhs','notready')
     ProxyStore(paths).save('route','http://fixture:private@127.0.0.1:9')
-    with TestClient(create_app(tmp_path,runner_override=JobRunner(store,paths))) as client:
+    with TestClient(create_app(tmp_path,runner_override=JobRunner(store,paths)), base_url="http://127.0.0.1") as client:
         headers={'X-Research-Token':(tmp_path/'state/api-token').read_text()}
         client.headers.update(headers)
         body={'platform':'xhs','members':[{'account':'sample','proxy_id':'route'}]}

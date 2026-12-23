@@ -20,7 +20,7 @@ Live samples were taken on **2026-11-07 on a configured Windows machine** unless
 | Discovery and traversal / 网址发现与遍历 | Sitemaps, bounded deep traversal, adaptive selection and cache controls / 站点地图、有界深度遍历、自适应选择和缓存 | Local/source behavior checked; archive providers and Google-specific extraction retain public-access or model-quality gaps / 本地及源行为已验证，档案提供方及Google专用路径仍有公网或模型质量待验项 |
 | Long screenshots / 长截图 | Scroll-based stitching with segment/pixel limits and partial prefixes / 按滚动位置拼接，支持分段、像素上限与部分前缀 | Complete samples and a capped workbench task passed; older standalone diagnostic termination remains unexplained / 完整图及工作台上限样本通过，旧独立诊断退出原因未明 |
 | Reading and evidence / 阅读与证据 | Quotations that open at their place in the source, offline HTML report, evidence ZIP with an offline checker / 引文可跳回原文，离线报告，可离线核对的证据包 | Fixture and browser checks in three engines; screen readers on Windows not tried yet / 三种浏览器引擎的构造样本检查，Windows 读屏未实听 |
-| MCP server / MCP 服务 | Eleven tools over stdio, backed by the local service / 通过 stdio 提供十一个工具 | Tested against a running service; not yet run inside Claude Code, Grok Build or Codex / 已连真实运行的本机服务测试，未在具体智能体工具里验收 |
+| MCP server / MCP 服务 | Twelve tools over stdio, backed by the local service / 通过 stdio 提供十二个工具 | Tested against a running service; not yet run inside Claude Code, Grok Build or Codex / 已连真实运行的本机服务测试，未在具体智能体工具里验收 |
 | Exports / 导出 | JSON/JSONL/CSV/Excel/SQLite and configured MySQL/PostgreSQL/MongoDB destinations / 文件及已配置数据库导出 | File outputs and local database samples; destination credentials stay in named private configuration / 文件与本机数据库已有样本，凭据存于命名私密配置 |
 
 ## Platforms / 平台

@@ -155,6 +155,12 @@ def decode_http_text(data: bytes, headers: Mapping[str, str] | None = None, *,
     if encoding is not None:
         declarations.insert(0, ('explicit', _codec(encoding)))
     selected = declarations[0] if declarations else None
+    if selected == ('http_charset', 'cp1252') and any(byte > 127 for byte in data):
+        try:  # A server default of ISO-8859-1 on a UTF-8 page; real Latin-1 text is not valid UTF-8.
+            data.decode('utf-8', errors='strict')
+            selected = ('utf8_valid', 'utf-8')
+        except UnicodeDecodeError:
+            pass
     # NUL-bearing input without an actual Unicode declaration is binary evidence,
     # not a reason to make an arbitrary UTF-16 guess.
     if b'\x00' in data[:_SNIFF_BYTES] and not (selected and selected[1].startswith(('utf-16', 'utf-32'))):
@@ -172,7 +178,8 @@ def decode_http_text(data: bytes, headers: Mapping[str, str] | None = None, *,
                     warnings.append('detector_unavailable')
                 else:
                     sample = data[:_DETECTION_BYTES]
-                    detected = chardet.detect(sample)
+                    # Its cost grows with the square of an unbroken run, and a run carries no evidence.
+                    detected = chardet.detect(re.sub(rb'([A-Za-z0-9+/=_-]{64})[A-Za-z0-9+/=_-]+', rb'\1 ', sample))
                     detection = {'detector': 'chardet', 'version': chardet.__version__,
                                  'sample_bytes': len(sample), 'source_bytes': len(data),
                                  'encoding': detected.get('encoding'),

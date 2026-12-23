@@ -141,6 +141,20 @@ Grok 能搜索 X 的帖子、用户和讨论串，这是普通网页搜索做不
 3. **启动本机服务**：运行 `research-crawler serve`，或 Windows 上的 `scripts/start-research.ps1`。MCP 服务只是它的轻量客户端。
 4. **网络无法直连 `api.x.ai` 或 `x.com` 时**：在服务里保存代理，并通过 `proxy_id` 传入名称。Grok 调用和帖子读取会使用同一个代理。
 
+### 参数
+
+把参数写进文件，再运行 `research-crawler run x.search --params-file request.json`：
+
+| 参数 | 含义 |
+|---|---|
+| `query` | 1–300 个字符 |
+| `xai_profile` | 已保存的 xAI 配置的名称 |
+| `limit` | 读取 1–20 条帖子，默认 8 |
+| `allowed_handles` / `excluded_handles` | 最多 20 个账号名，两者只能用一个 |
+| `from_date` / `to_date` | `YYYY-MM-DD`，不含 `to_date` 当天 |
+| `fetch_posts` | 默认 `true`；`false` 只保留概览和链接 |
+| `proxy_id` | 可选，已保存的代理名称 |
+
 ### 费用与续跑
 
 每个任务调用一次 xAI Responses API（计费），摘要中会记录 token 数和 X Search 用量。部分帖子读取失败时任务为 `partial`，续跑只重试这些帖子，**不会重复调用 Grok**。Grok 调用本身失败时，任务为 `partial` 并记录 `grok_unavailable` 和原因，续跑时会重新调用。

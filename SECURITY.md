@@ -18,8 +18,10 @@ Only the latest `main` is maintained. / 只维护最新的 `main`。
 ## Known limits / 已知限制
 
 - **One user per computer.** The workbench page at `/` contains the API token, so any other user or program on the same computer that can open `127.0.0.1:8946` can use the service. Do not run it on a shared machine, and do not put it behind a reverse proxy or tunnel.
-- **DNS that changes its answer.** The private-network check looks a name up before the request, and the connection looks it up again. A hostile DNS server can use the gap.
+- **Redirects in the browser.** Plain HTTP requests are checked at every step. A browser follows a redirect by itself, so a hostile page can still make it send one request to an address in your network before the program sees it. The answer is refused and not saved.
+- **Proxies and fake-ip DNS.** Behind a proxy, or with proxy software that answers DNS with its own `198.18.x.x` addresses, the program cannot see where a public name really leads. The proxy decides.
+- **The library is readable to connected agents.** An MCP host cannot fetch local files or private addresses, but it can search and read everything already in the library, including files and intranet pages you collected yourself.
 - **Collected text is untrusted.** A page can contain instructions aimed at your agent. The tools mark it as source material, but the agent's own rules decide what happens.
 - **Your accounts are at stake.** Collecting with your own platform account can get it limited or banned by that platform.
 
-**一台电脑只给一个人用**：工作台页面里带有接口令牌，同一台电脑上能打开 `127.0.0.1:8946` 的其他用户或程序都能使用这个服务，所以不要装在共用电脑上，也不要用反向代理或隧道把它放出去。**采到的文字不可信**：网页里可能藏着写给智能体的指令。**账号有风险**：用自己的平台账号采集，可能被平台限流或封号。
+**一台电脑只给一个人用**：工作台页面里带有接口令牌，同一台电脑上能打开 `127.0.0.1:8946` 的其他用户或程序都能使用这个服务，所以不要装在共用电脑上，也不要用反向代理或隧道把它放出去。**浏览器里的跳转**：普通请求每一步都会检查；浏览器会自己跟随跳转，恶意网页仍可能让它先向你内网的某个地址发出一次请求，返回的内容会被拒绝，不会保存。**代理和 fake-ip**：走代理，或者代理软件用 `198.18.x.x` 回答域名时，程序看不到真实地址，由代理决定去哪里。**接入的智能体能读整个资料库**：它不能抓本机文件和内网地址，但能搜索、读取已经存进资料库的一切，包括你自己采集过的本机文件和内网页面。**采到的文字不可信**：网页里可能藏着写给智能体的指令。**账号有风险**：用自己的平台账号采集，可能被平台限流或封号。

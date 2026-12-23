@@ -35,7 +35,7 @@ def test_reviewed_evidence_download_and_offline_review(fixture, tmp_path):
             def relay(route):
                 req = route.request
                 url = urlsplit(req.url)
-                assert (url.scheme, url.netloc) == ('http', 'testserver')
+                assert (url.scheme, url.netloc) == ('http', '127.0.0.1')
                 target = url.path + ('?' + url.query if url.query else '')
                 response = client.request(req.method, target, headers=req.all_headers(),
                                           content=req.post_data_buffer)
@@ -44,7 +44,7 @@ def test_reviewed_evidence_download_and_offline_review(fixture, tmp_path):
                               body=response.content)
 
             page.route('**/*', relay)
-            page.goto('http://testserver/')
+            page.goto('http://127.0.0.1/')
             page.evaluate('(id) => showJob(id)', fixture_job)
             button = page.get_by_role('button', name='\u4e0b\u8f7d\u79bb\u7ebf\u8bc1\u636e\u5305', exact=True)
             expect(button).to_have_count(1)

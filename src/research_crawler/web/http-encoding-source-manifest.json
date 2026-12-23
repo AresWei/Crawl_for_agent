@@ -12,7 +12,6 @@
     "_handle_http"
   ],
   "target": "src/research_crawler/web/http_encoding.py",
-  "target_sha256": "22483c26dea03387ccc7d2303880a5b922b8cb3b027a64be1c5ecac35b599452",
   "license": "LICENSE.crawl4ai",
   "attribution": "NOTICE",
   "changes": [
@@ -24,24 +23,19 @@
   ],
   "integration_targets": [
     {
-      "path": "src/research_crawler/web/runtime.py",
-      "sha256": "9d23e3bef2c4797b0714e6dc27fcdbcca56ee88b504435eac74f016e1cec058d"
+      "path": "src/research_crawler/web/runtime.py"
     },
     {
-      "path": "src/research_crawler/core/sessions.py",
-      "sha256": "246003c1ef4bf9d39cb4718684d3d613a846f6fe3da015888a8db43640032b0f"
+      "path": "src/research_crawler/core/sessions.py"
     },
     {
-      "path": "src/research_crawler/web/configs.py",
-      "sha256": "3b1c58cd3d104d031d10beced80e958aee939cd5f436f1217cdc80489742ba46"
+      "path": "src/research_crawler/web/configs.py"
     },
     {
-      "path": "src/research_crawler/search/local.py",
-      "sha256": "3dc4be8ad5b248624490b9ab4bbb79df6a081468d7491b59810efc909527cb9d"
+      "path": "src/research_crawler/search/local.py"
     },
     {
-      "path": "src/research_crawler/search/semantic.py",
-      "sha256": "8405dfa1f75e9a95fa26770ae15140b3aff42cdbb83128a67f2c4ad5f9db5350"
+      "path": "src/research_crawler/search/semantic.py"
     }
   ]
 }

@@ -170,7 +170,12 @@ async def test_borrowed_cdp_rejection_does_not_close_target(tmp_path):
             cdp = await external.new_cdp_session(chosen)
             target = (await cdp.send('Target.getTargetInfo'))['targetInfo']['targetId']
             await cdp.detach()
-            port = (profile / 'DevToolsActivePort').read_text().splitlines()[0]
+            marker = profile / 'DevToolsActivePort'
+            for _ in range(100):  # Chromium writes it a moment after the launch returns.
+                if marker.is_file() and marker.read_text().strip():
+                    break
+                await asyncio.sleep(.1)
+            port = marker.read_text().splitlines()[0]
             params = {'cdp_url':'http://127.0.0.1:'+port, 'target_id':target,
                       'js_code':'await new Promise(() => {})', 'script_timeout_seconds':.15}
             async with session(tmp_path / 'job', params) as (web, ctx):

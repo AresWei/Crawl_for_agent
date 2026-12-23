@@ -1,17 +1,24 @@
 """Regressions found by the December 2026 independent review."""
 import asyncio
+import gzip
 import json
 import os
 import stat
 import subprocess
 import sys
 import time
+import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
 
 import httpx
 import pytest
+
+try:
+    import resource
+except ImportError:  # Windows
+    resource = None
 from fastapi.testclient import TestClient
 
 from research_crawler import mcp_server
@@ -34,6 +41,19 @@ ROOT = Path(__file__).resolve().parents[1]
 MARKDOWN = "# Guide\n\nUse `Vec<String>` and `if (a<b)`.\n\n## Limits\n\n100 requests per minute, see https://docs.example.com/a.\n"
 
 
+def bomb():
+    packer = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS | 16)
+    return packer.compress(b"<p>") + b"".join(packer.compress(b"a" * 1_000_000) for _ in range(400)) + packer.flush()
+
+
+PACKED = {
+    "/packed": ("gzip", gzip.compress(b"<h1>Packed</h1><p>Readable packed text.</p>")),
+    "/deflate": ("deflate", zlib.compress(b"<h1>Packed</h1><p>Readable packed text.</p>")[2:-4]),
+    "/twice": ("gzip, gzip", gzip.compress(gzip.compress(b"<p>twice</p>"))),
+    "/bomb": ("gzip", bomb()),
+}
+
+
 class Site(BaseHTTPRequestHandler):
     seen = []
 
@@ -49,6 +69,15 @@ class Site(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location", self.path[4:])
             self.end_headers()
+            return
+        if self.path in PACKED:
+            coding, body = PACKED[self.path]
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.send_header("Content-Encoding", coding)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
             return
         if self.path.startswith("/slow"):
             time.sleep(1.5)
@@ -152,7 +181,7 @@ def test_mcp_collects_web_addresses_only():
 
 
 def test_private_state_is_not_an_input_and_network_shares_are_refused(tmp_path):
-    with TestClient(create_app(tmp_path)) as client:
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
         token = tmp_path / "state/api-token"
         headers = {"X-Research-Token": token.read_text()}
         for params in ({"urls": [token.as_uri()]}, {"local_files": [str(token)]},
@@ -174,7 +203,7 @@ def test_state_is_private_to_the_account_including_older_installations(tmp_path)
 
 
 def test_service_rejects_bad_hosts_tokens_and_credentials(tmp_path):
-    with TestClient(create_app(tmp_path)) as client:
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
         token = (tmp_path / "state/api-token").read_text()
         for host in ("evil.example", "127.0.0.1:80.evil.example", "127.0.0.1@evil.example", "localhost.evil.example"):
             assert client.get("/", headers={"Host": host}).status_code == 403
@@ -196,7 +225,7 @@ def test_record_text_is_read_in_slices(app, tmp_path):
     store.commit_page(job["id"], "s", [record], next_cursor=None, exhausted=True)
     store.transition(job["id"], "complete", summary={})
     version = store.observations(job["id"])[0]["content_hash"]
-    with TestClient(create_app(tmp_path)) as client:
+    with TestClient(create_app(tmp_path), base_url="http://127.0.0.1") as client:
         client.headers["X-Research-Token"] = (tmp_path / "state/api-token").read_text()
         part = client.get(f"/api/records/{record.key}/{version}?offset=95&limit=50").json()
         assert part["text"] == "56789" and part["next_offset"] is None and part["total_characters"] == 100
@@ -331,6 +360,49 @@ def test_killed_command_line_task_can_be_resumed(tmp_path, site, how):
     assert resumed.returncode == 0, resumed.stderr
     assert json.loads(resumed.stdout)["job"]["status"] == "complete"
     assert store.counts(job["id"])["records"] == 4
+
+
+async def test_mixed_dns_answers_and_embedded_addresses_stay_private(tmp_path, monkeypatch):
+    answers = {"evil.test": ["198.18.0.1", "127.0.0.1"], "fake.test": ["198.18.0.7", "fdfe:dcba:9876::7"],
+               "inside.example.com": ["10.0.0.8"], "wiki.lan": ["10.0.0.9"]}
+    monkeypatch.setattr(crawl_safety.socket, "getaddrinfo",
+                        lambda host, *a, **k: [(0, 0, 0, "", (value, 0)) for value in answers[host]])
+    guard = crawl_safety.guard_network_scope
+    for scope in ("public", "seeded"):
+        with pytest.raises(BlockedAddress):
+            await guard(Context(tmp_path, urls=["https://1.1.1.1/"], network_scope=scope), "http://evil.test/")
+        await guard(Context(tmp_path, urls=["https://1.1.1.1/"], network_scope=scope), "http://fake.test/")
+    # A public name that points inside is not a private host the user chose; a local name is.
+    for params in ({"urls": ["http://inside.example.com/"]}, {"url": "http://inside.example.com/"}, {"domain": "inside.example.com"}):
+        with pytest.raises(BlockedAddress):
+            await guard(Context(tmp_path, kind="web.map", **params), "http://inside.example.com/")
+    await guard(Context(tmp_path, urls=["http://wiki.lan/"]), "http://wiki.lan/a")
+    for literal in ("[64:ff9b::7f00:1]", "[::127.0.0.1]", "[::ffff:0:192.168.1.1]"):
+        with pytest.raises(BlockedAddress):
+            await guard(Context(tmp_path, network_scope="public"), f"http://{literal}/")
+    # The name was public when checked, but the connection reached this machine.
+    with pytest.raises(BlockedAddress):
+        await crawl_safety.guard_connection(Context(tmp_path, network_scope="public"), "http://fake.test/", "127.0.0.1")
+    await crawl_safety.guard_connection(Context(tmp_path, network_scope="public"), "http://fake.test/", "198.18.0.7")
+
+
+def test_a_stage_of_an_answer_keeps_its_network_boundary(tmp_path):
+    from research_crawler.core.jobs import JobContext
+    from research_crawler.search.remote import scoped_context
+    parent = JobContext("job", {}, None, AppPaths.discover(tmp_path), None, kind="research.answer")
+    assert scoped_context(parent, {"render": "http"}).kind == "research.answer"
+
+
+async def test_packed_pages_cannot_exhaust_memory(app, site):
+    before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss if resource else 0
+    result, _ = await run(app, {"urls": [f"{site}/packed", f"{site}/twice", f"{site}/bomb", f"{site}/deflate"], "render": "http"})
+    pages = {row["url"].rsplit("/", 1)[1]: row for row in app[1].observations(result["id"])}
+    assert set(pages) == {"packed", "deflate"} and "Readable packed text" in pages["packed"]["payload"]["markdown"]
+    messages = {error["url"].rsplit("/", 1)[1]: error for error in result["summary"]["errors"]}
+    assert messages["twice"]["message"] == "The page uses an unsupported or repeated compression"
+    assert messages["bomb"]["type"] == "LimitReached"
+    if resource and sys.platform == "linux":  # Kilobytes; the page unpacks to 400 MB.
+        assert resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before < 150_000
 
 
 async def test_a_browser_that_stops_answering_cannot_hold_the_task():

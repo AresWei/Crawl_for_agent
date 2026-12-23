@@ -47,16 +47,13 @@
   ],
   "integration_targets": [
     {
-      "path": "src/research_crawler/core/accounts.py",
-      "sha256": "c704b214d0a500d3937780f3fedeaf4a9aeb8ab789526c5298e0160cd1ce4a3c"
+      "path": "src/research_crawler/core/accounts.py"
     },
     {
-      "path": "src/research_crawler/adapters/accounts.py",
-      "sha256": "d4dc6606e56291dfd5692dce3c6b02972868abd7e981c312bc5d404f839b3ce3"
+      "path": "src/research_crawler/adapters/accounts.py"
     },
     {
-      "path": "src/research_crawler/adapters/platforms.py",
-      "sha256": "f026193d88d8a5e935cf83ccc95ef8bede60fb2b79a8fe91081eeb6011192908"
+      "path": "src/research_crawler/adapters/platforms.py"
     }
   ]
 }

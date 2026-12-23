@@ -4,11 +4,20 @@ import argparse
 import asyncio
 import json
 import signal
+import sys
 
 from . import __version__
 from .core.errors import safe_message
 from .core.paths import AppPaths
 from .core.store import StateConflict, Store, reject_credential_headers
+
+
+def run_to_end(runner, job_id):
+    try:
+        return asyncio.run(runner.run(job_id))
+    except KeyboardInterrupt:
+        print(f"\nStopped. Everything saved so far is kept; continue with: research-crawler resume {job_id}", file=sys.stderr)
+        raise SystemExit(130) from None
 
 
 def main() -> None:
@@ -56,7 +65,10 @@ def main() -> None:
         return
     if args.command == 'doctor':
         from .core.doctor import diagnose
-        print(json.dumps(diagnose(paths.root), ensure_ascii=False, indent=2))
+        report = diagnose(paths.root)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        if report["errors"]:
+            raise SystemExit(1)
         return
     paths.initialize()
     store = Store(paths.database)
@@ -99,7 +111,6 @@ def main() -> None:
                     if not args.backend:
                         parser.error('--backend is required')
                     import getpass
-                    import sys
                     dsn = sys.stdin.readline(8193).strip() if args.dsn_stdin else getpass.getpass('Database connection URI: ')
                     output = targets.save(args.name, args.backend, dsn, database=args.database,
                                           project_upstream=not args.no_upstream)
@@ -123,7 +134,7 @@ def main() -> None:
             if job["kind"] not in runner.handlers:
                 parser.error("Task handler unavailable")
             store.resume_job(args.id, max_items=args.max_items, expected_status=job["status"], confirm_access=args.confirm_access)
-            result = asyncio.run(runner.run(args.id))
+            result = run_to_end(runner, args.id)
         except (ValueError, KeyError, StateConflict) as error:
             parser.error(str(error) if not isinstance(error, KeyError) else "Task not found")
         print(json.dumps({"job": result, "counts": store.counts(args.id)}, ensure_ascii=False, indent=2))
@@ -134,7 +145,9 @@ def main() -> None:
         from .service import build_runner
         runner, _ = build_runner(store, paths)
         if args.command == "collect":
-            kind, params = "web.collect", {"urls": args.urls, "max_pages": args.max_pages}
+            from pathlib import Path
+            sources = [Path(value).resolve().as_uri() if "://" not in value and Path(value).is_file() else value for value in args.urls]
+            kind, params = "web.collect", {"urls": sources, "max_pages": args.max_pages}
         else:
             from pathlib import Path
             kind = args.kind
@@ -157,8 +170,10 @@ def main() -> None:
             job = store.create_job(kind, params)
         except ValueError as error:
             parser.error(safe_message(error) or "Invalid task parameters")
-        result = asyncio.run(runner.run(job["id"]))
+        result = run_to_end(runner, job["id"])
         print(json.dumps({"job": result, "counts": store.counts(job["id"])}, ensure_ascii=False, indent=2))
+        print(f"Task {job['id']}: {result['status']}, {store.counts(job['id'])['records']} saved. "
+              f"Read them with: research-crawler job {job['id']} --records", file=sys.stderr)
         nothing_saved = kind == "web.collect" and result["status"] == "partial" and not store.observations(job["id"], limit=1)
         if result["status"] not in {"complete", "partial"} or nothing_saved:
             raise SystemExit(1)

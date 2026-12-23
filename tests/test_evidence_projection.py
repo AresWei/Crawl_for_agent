@@ -28,7 +28,7 @@ def app(tmp_path):
     paths = AppPaths.discover(tmp_path)
     paths.initialize()
     store = Store(paths.database)
-    with TestClient(create_app(tmp_path, runner_override=JobRunner(store, paths))) as client:
+    with TestClient(create_app(tmp_path, runner_override=JobRunner(store, paths)), base_url="http://127.0.0.1") as client:
         client.headers['x-research-token'] = (tmp_path / 'state/api-token').read_text().strip()
         yield store, client
 

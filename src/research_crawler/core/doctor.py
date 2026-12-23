@@ -219,8 +219,17 @@ def asset_inventory(root):
     return {"manifests": assets, "browsers": browsers}
 
 
+def _checkout(root):
+    """The source tree to verify; the data folder may be somewhere else entirely."""
+    if (root / "pyproject.toml").is_file():
+        return root
+    package = Path(__file__).resolve().parents[3]
+    return package if (package / "pyproject.toml").is_file() and (package / "source-freeze-crawl4ai.json").is_file() else None
+
+
 def diagnose(root=None):
     root = AppPaths.discover(root).root
+    checkout = _checkout(root)
     # The Windows scripts keep every cache inside the project; a plain pip install does not promise that.
     project_owned = Path(sys.prefix).resolve().is_relative_to(root)
     paths = []
@@ -236,9 +245,9 @@ def diagnose(root=None):
             paths.append({"environment_key": key, "status": "pass" if Path(value).resolve().is_relative_to(root) else "warning" if project_owned else "info", "reason": "contained" if Path(value).resolve().is_relative_to(root) else "outside_project"})
         else:
             paths.append({"environment_key": key, "status": "info", "reason": "unset"})
-    sources = source_checks(root)
+    sources = source_checks(checkout) if checkout else [{"path": "source tree", "status": "info", "reason": "installed_without_sources"}]
     packages = installed_inventory(root)
-    dependencies = dependency_checks(root, packages)
+    dependencies = dependency_checks(checkout, packages) if checkout else []
     assets = asset_inventory(root)
     interpreter = {"version": sys.version.split()[0], "supported": sys.version_info >= (3, 12),
                    "project_owned": project_owned}

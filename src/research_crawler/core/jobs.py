@@ -206,7 +206,7 @@ class JobRunner:
                         summary = removed_backend_summary(job['kind'], job['params'], job['summary'])
                         if summary is None:
                             summary = await handler(context)
-                            ignored = await asyncio.to_thread(ignored_parameters, job["params"])
+                            ignored = await asyncio.to_thread(ignored_parameters, job["params"], job["kind"])
                             if ignored:
                                 summary = {**summary, "ignored_parameters": ignored}
                 except TimeoutError:
@@ -226,6 +226,8 @@ class JobRunner:
             return await asyncio.to_thread(self.store.transition, job_id, "auth_required", expected="running",
                 error={"code": "auth_required", "platform": error.platform, "account": error.account})
         except CrawlAccessPaused as error:
+            if error.summary is None and job["kind"] == "web.collect":
+                error.summary = await asyncio.to_thread(self._collection_progress, job_id)
             partial = dict(error.summary or {})
             partial.pop("status", None)
             partial.update(reason=error.detail["reason"], coverage_complete=False, access_pause=error.detail)

@@ -21,7 +21,7 @@ def test_workbench_click_highlights_stored_version_through_real_service(fixture)
             def relay(route):
                 request = route.request
                 url = urlsplit(request.url)
-                if (url.scheme, url.netloc) != ('http', 'testserver'):
+                if (url.scheme, url.netloc) != ('http', '127.0.0.1'):
                     blocked.append(url.netloc)
                     route.abort()
                     return
@@ -34,7 +34,7 @@ def test_workbench_click_highlights_stored_version_through_real_service(fixture)
                               body=response.content)
 
             page.route('**/*', relay)
-            page.goto('http://testserver/', wait_until='load')
+            page.goto('http://127.0.0.1/', wait_until='load')
             page.evaluate('(id) => showJob(id)', job)
             button = page.get_by_role('button', name='\u5b9a\u4f4d\u4fdd\u5b58\u539f\u6587', exact=True)
             expect(button).to_have_count(1)

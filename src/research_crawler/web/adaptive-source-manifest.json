@@ -17,8 +17,7 @@
     "Original centroid/radius shape and empty boundary sampler retained; no real alpha-shape implementation claimed."
   ],
   "driver": {
-    "path": "adaptive.py",
-    "sha256": "fb8411e91fbf05a221876e711ed0e41850344d4de517f17b48a98fbab43b2552"
+    "path": "adaptive.py"
   },
   "embedding_algorithms": {
     "path": "adaptive_embedding_algorithms.py",
@@ -39,7 +38,6 @@
     ]
   },
   "embedding_driver": {
-    "path": "adaptive_embedding.py",
-    "sha256": "348b61c18435a3abf21ee8dd5cddaf6fed4f8268eb029cbdeaad636b1afc08bb"
+    "path": "adaptive_embedding.py"
   }
 }

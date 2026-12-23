@@ -27,7 +27,9 @@ from ..intelligence.evidence_coverage import build_evidence_coverage
 from ..intelligence.question_gaps import public_question_gaps
 from ..intelligence.answer_review import CONTRACT as REVIEW_CONTRACT
 from ..intelligence.model_types import model_cache_identity as _model_identity
-from ..web.runtime import LimitReached, WebSession, extract_document
+from ..web.document import extract_source
+from ..web.runtime import LimitReached, WebSession
+from ..core.crawl_safety import CrawlAccessPaused, held_sites, isolate_sites
 
 CAPABILITIES = {
     "status": "bounded_public_providers", "source": "independently authored public RSS/HTML discovery",
@@ -164,7 +166,9 @@ async def fetch_sources(context, found: dict, *, session_factory=WebSession) -> 
                 raise ValueError("challenge_required")
             if isinstance(status,int) and status>=400:
                 raise ValueError('http_error_response')
-            payload = await controlled(context, asyncio.to_thread(extract_document, document, final_url, params))
+            details = getattr(session, 'details', {}).get(hit["url"], {})
+            payload = await controlled(context, asyncio.to_thread(extract_source, document, final_url, params, mode=mode,
+                content_type=details.get('response_headers', {}).get('content-type')))
             payload.update({"requested_url": hit["url"], "final_url": final_url, "status_code": status,
                             "artifacts": artifacts, "render_mode": mode, "depth": 0})
             field, excerpt, span, selection = await controlled(context,asyncio.to_thread(select_excerpt,payload,found['query'],question=context.params.get('question')))
@@ -198,11 +202,18 @@ async def fetch_sources(context, found: dict, *, session_factory=WebSession) -> 
             reason = str(exc) if isinstance(exc, ValueError) and str(exc) in {"challenge_required", "insufficient_page_text",'http_error_response'} else getattr(exc, "reason", type(exc).__name__)
             errors = [error for error in errors if error['url'] != hit['url']]
             errors.append({"url": hit["url"], "reason": reason})
+        except CrawlAccessPaused as error:
+            if held_sites(context) is None:
+                raise
+            errors = [item for item in errors if item['url'] != hit['url']]
+            errors.append({"url": hit["url"], "reason": error.detail["reason"]})
         summary = {"evidence": evidence, "errors": errors, "requested": len(selected),'pages':pages,'queue':selected,
                    "fetched": len(pages), 'accepted_for_answer':len(evidence), "source_scope": "response_html_excerpts"}
         checkpoint = await context.commit_page("discovery_sources", records, next_cursor=None, exhausted=False,
             expected_revision=revision, metadata={"summary": summary})
         revision = checkpoint["revision"]
+    if not evidence and held_sites(context) is not None:
+        raise held_sites(context)
     summary.update(attempted_this_run=attempted, attempt_limit=attempt_limit,
                    pending=sum(hit['url'] not in done for hit in selected))
     await context.commit_page("discovery_sources", [], next_cursor=None,
@@ -219,6 +230,7 @@ def _evidence_integrity_partial():
 
 
 async def research_answer(context, *, search_handler=search_web, source_handler=fetch_sources, model_factory=None):
+    isolate_sites(context)
     validate_answer_params('research.answer', context.params)
     question = context.params.get("question", context.params.get("query", ""))
     if not isinstance(question, str) or not question.strip() or len(question) > 1500:

@@ -38,7 +38,7 @@ async def test_codex_status_caches_concurrent_and_negative_checks_separately_fro
     runner.register('answer.model',unused)
     app=service.create_app(tmp_path,runner_override=runner)
     headers={'x-research-token':(tmp_path/'state/api-token').read_text()}
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://testserver') as client:
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://127.0.0.1') as client:
         replies=await asyncio.gather(*[client.get('/api/status',headers=headers) for _ in range(4)])
         assert len(calls)==1
         for response in replies:
@@ -98,7 +98,7 @@ def test_unlogged_codex_enter_returns_unavailable_for_api_and_cli(tmp_path,monke
     paths=AppPaths.discover(tmp_path);paths.initialize();store=Store(paths.database);runner=JobRunner(store,paths)
     async def unused(ctx):raise AssertionError('Status cannot execute answers')
     runner.register('answer.model',unused)
-    with TestClient(service.create_app(tmp_path,runner_override=runner)) as client:
+    with TestClient(service.create_app(tmp_path,runner_override=runner), base_url="http://127.0.0.1") as client:
         response=client.get('/api/status',headers={'x-research-token':(tmp_path/'state/api-token').read_text()})
         assert response.status_code==200
         assert response.json()['codex_model']['available'] is False

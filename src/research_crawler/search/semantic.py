@@ -85,7 +85,10 @@ def _corpus(store, params):
 
 
 def _identity(root):
-    manifest_text = (root / 'runtime/semantic-model-manifest.json').read_text(encoding='utf-8')
+    installed = root / 'runtime/semantic-model-manifest.json'
+    if not installed.is_file():
+        raise ValueError('Cross-language search is not installed; see Optional parts in docs/GETTING_STARTED.md, or use search.local')
+    manifest_text = installed.read_text(encoding='utf-8')
     manifest = json.loads(manifest_text)
     implementation = Path(__file__).resolve().parents[1] / 'web/semantic_embeddings.py'
     identity = _digest(canonical_json({'manifest_sha256': _digest(manifest_text),

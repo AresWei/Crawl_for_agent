@@ -52,11 +52,16 @@ Use the clone root supplied by the user or `RESEARCH_CRAWLER_HOME`. An installed
 | `search_saved` | Search the local library without new requests / 只搜本机资料库 |
 | `read_record` | Read the full saved text behind a `record:` reference, page by page / 分段读取 `record:` 引用背后的完整原文 |
 | `research_answer` | Search, collect and write a checked answer in one job / 一次完成搜索、采集和带核对的回答 |
+| `list_jobs` | Recent jobs, to find one again after a call was cut off / 最近的任务，调用中断后用来找回 |
 | `job_status`, `resume_job`, `cancel_job` | Follow, continue or stop a job / 查看、继续、停止任务 |
 
-Local files and private network addresses are closed to MCP hosts, because a page your agent reads could try to use the tool to reach them. To let this server collect from your own network, start it with the environment variable `RESEARCH_MCP_ALLOW_PRIVATE_NETWORK=1`. Local files can be collected from the CLI or the workbench.
+A call waits at most `wait_seconds` (50 by default) and then returns `running`; the job goes on in the service, and `job_status` follows it. `max_seconds`, where a tool has it, limits the job itself. `web_search`, `collect_pages`, `research_answer` and `x_search` take a saved proxy as `proxy_id`.
 
-安装时带上 `mcp` 这一组依赖，保持本机服务运行，再把 `research-crawler-mcp` 的**完整路径**写进智能体工具的配置：它装在虚拟环境里，一般不在 `PATH` 中。MCP 默认不能读本机文件，也不能访问内网地址，因为智能体读到的网页可能会诱导它这么做；确实要采集自己的内网时，给这个服务设置环境变量 `RESEARCH_MCP_ALLOW_PRIVATE_NETWORK=1`。本机文件请用命令行或工作台采集。
+每次调用最多等 `wait_seconds` 秒（默认 50），到时返回 `running`，任务在服务里继续跑，用 `job_status` 查看。有些工具还有 `max_seconds`，限制的是任务本身。`web_search`、`collect_pages`、`research_answer` 和 `x_search` 可以用 `proxy_id` 指定已存的代理。
+
+Local files and private network addresses are closed to MCP hosts, because a page your agent reads could try to use the tool to reach them. To let this server collect from your own network, start it with the environment variable `RESEARCH_MCP_ALLOW_PRIVATE_NETWORK=1`. Local files can be collected from the CLI or the workbench. What you saved that way is in the library afterwards, and the agent can then read it with `search_saved` and `read_record`.
+
+安装时带上 `mcp` 这一组依赖，保持本机服务运行，再把 `research-crawler-mcp` 的**完整路径**写进智能体工具的配置：它装在虚拟环境里，一般不在 `PATH` 中。MCP 默认不能读本机文件，也不能访问内网地址，因为智能体读到的网页可能会诱导它这么做；确实要采集自己的内网时，给这个服务设置环境变量 `RESEARCH_MCP_ALLOW_PRIVATE_NETWORK=1`。本机文件请用命令行或工作台采集；这样存进资料库的内容，智能体之后能用 `search_saved` 和 `read_record` 读到。
 
 ## Research in your agent conversation / 在智能体对话中研究
 

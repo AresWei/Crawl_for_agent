@@ -48,7 +48,7 @@ def test_pdf_embedded_pixels_metadata_and_authenticated_artifact_download(tmp_pa
     assert extracted["page_number"] == 1 and len(metadata["image_artifacts"]) == 1
     assert row["payload"]["artifacts"] == metadata["image_artifacts"]
     assert "first page evidence" in row["payload"]["markdown"]
-    with TestClient(create_app(tmp_path, runner_override=runner)) as client:
+    with TestClient(create_app(tmp_path, runner_override=runner), base_url="http://127.0.0.1") as client:
         url = f"/api/jobs/{job['id']}/files/{row['record_key']}/0"
         assert client.get(url).status_code == 401
         token = (tmp_path / "state/api-token").read_text()

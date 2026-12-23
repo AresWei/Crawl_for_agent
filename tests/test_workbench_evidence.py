@@ -67,7 +67,7 @@ def fixture(tmp_path):
     store.commit_page(job, 'fixture', [page, newer, answer, other], next_cursor=None, exhausted=True)
     store.transition(job, 'partial')
     current = store.job_progress(job)['records_revision']
-    with TestClient(create_app(tmp_path, runner_override=JobRunner(store, paths))) as client:
+    with TestClient(create_app(tmp_path, runner_override=JobRunner(store, paths)), base_url="http://127.0.0.1") as client:
         headers = {'x-research-token': (tmp_path / 'state/api-token').read_text()}
         path = f'/api/jobs/{job}/evidence/{answer.key}'
         params = {'content_hash': answer.content_hash, 'records_revision': current}

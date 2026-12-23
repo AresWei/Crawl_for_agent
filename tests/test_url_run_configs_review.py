@@ -5,7 +5,6 @@ from test_web import runtime
 from research_crawler.web.runtime import WebSession
 
 
-@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_per_url_pause_preserves_selected_source_and_resumes_from_its_cache(tmp_path,monkeypatch):
     from research_crawler.web import preview

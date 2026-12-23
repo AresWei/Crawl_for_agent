@@ -27,7 +27,7 @@ def test_config_roundtrip_auth_status_rotation_and_no_model_call(tmp_path, monke
     monkeypatch.setattr(httpx.AsyncClient, 'request', forbidden)
     payload = {'provider': 'openai', 'base_url': 'https://example.invalid/v1',
                'model': 'fixture-model', 'api_key': 'fake-key-DO-NOT-RETURN'}
-    with TestClient(app(tmp_path)) as client:
+    with TestClient(app(tmp_path), base_url="http://127.0.0.1") as client:
         for method, path in [('GET', '/api/model-profiles'), ('PUT', '/api/model-profiles/sample'), ('DELETE', '/api/model-profiles/sample')]:
             assert client.request(method, path, json=payload).status_code == 401
         headers = {'X-Research-Token': (tmp_path / 'state/api-token').read_text()}
@@ -60,7 +60,7 @@ def test_config_roundtrip_auth_status_rotation_and_no_model_call(tmp_path, monke
 def test_validation_never_echoes_secret_body_or_builds_task_history(tmp_path):
     secret = 'fake-sensitive-KEY-123'
     good = {'provider': 'openai', 'base_url': 'https://example.invalid/v1', 'model': 'fixture', 'api_key': secret}
-    with TestClient(app(tmp_path)) as client:
+    with TestClient(app(tmp_path), base_url="http://127.0.0.1") as client:
         client.headers.update({'X-Research-Token': (tmp_path / 'state/api-token').read_text()})
         invalid = [dict(good, provider=secret), dict(good, api_key={'nested': secret}),
                    dict(good, base_url=f'https://user:{secret}@example.invalid'), dict(good, extra=secret)]
@@ -110,7 +110,7 @@ def test_invalid_api_job_parameters_return_safe_422_before_persistence(tmp_path)
         {'answer_backend': 'api', 'api_profile': 'sample', 'question': 'Example',
          'nested': {'api_key': secret}},
     ]
-    with TestClient(create_app(tmp_path, runner_override=runner)) as client:
+    with TestClient(create_app(tmp_path, runner_override=runner), base_url="http://127.0.0.1") as client:
         client.headers.update({'X-Research-Token': (tmp_path / 'state/api-token').read_text()})
         for params in invalid:
             response = client.post('/api/jobs', json={'kind': 'research.answer', 'params': params})

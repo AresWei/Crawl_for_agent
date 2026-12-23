@@ -8,7 +8,7 @@
 
 Crawl_for_agent is a local research tool for AI agents. It collects web pages, posts from Chinese platforms and X, and local files into one library on your computer. Your agent can then search that library, answer from it, and point to the exact passage behind each claim.
 
-It runs on your own machine, listens only on `127.0.0.1`, and can be used through MCP, the command line, a local HTTP API or a browser workbench.
+It runs on your own machine, listens only on `127.0.0.1`, and can be used through MCP, the command line, a local HTTP API or a browser workbench (the workbench is in Chinese only).
 
 > **Licence first.** This repository contains code from [Crawl4AI](https://github.com/unclecode/crawl4ai) (Apache-2.0 with attribution) and [MediaCrawler](https://github.com/NanmiCoder/MediaCrawler) (**non-commercial learning licence**), plus html2text (GPL-3.0). The platform adapters may be used for learning and research only. There is no blanket licence for commercial use. Details: [LICENSE.md](LICENSE.md).
 
@@ -81,7 +81,7 @@ Setup, cost and what is still unverified: [Grok integration](docs/GROK.md).
 
 | Option | How it is paid | Status |
 |---|---|---|
-| Your agent, in its own conversation | Your agent's plan or API | Works with any host that can call MCP or the CLI |
+| Your agent, in its own conversation | Your agent's plan or API | Tested with a standard MCP client; not yet accepted inside each agent tool |
 | `codex` backend (default for built-in answers) | Codex CLI signed in with a ChatGPT account | Live samples on Windows |
 | `api` backend | Your own key for an OpenAI-compatible, Anthropic or xAI endpoint | Tested against simulated endpoints only |
 

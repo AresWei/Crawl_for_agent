@@ -17,6 +17,7 @@ from bs4 import BeautifulSoup
 from ..core.browser_providers import browser_error_types
 BrowserError = browser_error_types()
 
+from ..core.crawl_safety import guard_network_scope
 from ..core.errors import describe
 from ..core.jobs import BudgetExceeded, JobContext, JobControl
 from ..core.records import Record
@@ -26,7 +27,7 @@ from .cache_fingerprint import compute_head_fingerprint
 from .cache_validator import CacheValidator, CacheValidationResult
 from .deep_crawling.support import head_fetcher
 from .article_pagination import article_next_links
-from .document import (extract_document, extract_text_document, extraction_coverage, missing_required_fields,
+from .document import (extract_document, extract_source, extraction_coverage, missing_required_fields,
                        normalize_url, required_field_names)
 from .frontier import Frontier
 from .dispatch import DispatchPolicy, DispatchMemoryPressure
@@ -383,10 +384,16 @@ class WebSession:
                         if not downloads or not expected_download or not await downloads.wait_started(page,url,timeout=1,after=download_cursor):
                             raise
                         download_navigation = True
+                    # The browser follows redirects by itself; nothing read from a private address may be kept.
+                    hop = getattr(response, 'request', None)
+                    while hop is not None:
+                        await guard_network_scope(self.ctx, hop.url)
+                        hop = getattr(hop, 'redirected_from', None)
                     if response is not None and response.status >= 400:
                         raise ValueError("http_status_" + str(response.status))
                 await self.hook("after_goto", page, hook_results, url=url, response=response)
             if page.url.startswith(('http://','https://')) and not download_navigation:
+                await guard_network_scope(self.ctx, page.url)
                 await guard_observed_access(self.ctx,page.url,response.status if response else None,await page.content())
             if 'ignore_body_visibility' in self.params or self.params.get('body_visibility_timeout') is not None:
                 visibility_timeout = self.params.get('body_visibility_timeout',30000) / 1000
@@ -715,7 +722,8 @@ def reject_removed_options(params):
 
 
 async def collect_web(ctx: JobContext) -> dict[str, Any]:
-    from ..core.crawl_safety import CrawlAccessPaused
+    from ..core.crawl_safety import CrawlAccessPaused, held_sites, isolate_sites, site_is_held
+    isolate_sites(ctx)
     from .configs import normalize_params
     from .crawlers import prepare_crawler_params
     params = prepare_crawler_params(normalize_params(ctx.params))
@@ -905,9 +913,8 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                     'source_sha256':hashlib.sha256(data).hexdigest(),'text_decoding':decoded.evidence(),
                     'http_tls_verification':params.get('verify_ssl',True),'http_error_response':True}
             content_type = session.details.get(url, {}).get('response_headers', {}).get('content-type')
-            plain = mode == 'http' and is_plain_text(content_type, document)
             payload = await controlled(ctx, asyncio.to_thread(
-                extract_text_document if plain else extract_document, document, final_url, params))
+                extract_source, document, final_url, params, mode=mode, content_type=content_type, source_url=url))
         payload.update({"requested_url": url, "final_url": final_url, "status_code": status,
                         "artifacts": artifacts, "render_mode": mode, "source_fetched_at": utc_now(),
                         "cache": {"status": cache_status}, **session.details.get(url, {})})
@@ -1017,8 +1024,13 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                 next_cursor=cursor, exhausted=False, expected_revision=saved['revision'],
                 metadata={'reason': 'enrichment_interrupted'})
 
+    held_urls = set()
+    def open_items():
+        """Queued pages whose site has not refused access during this run."""
+        return [item for item in state["pending"] if item["url"] not in held_urls and not site_is_held(ctx, item["url"])]
+
     try:
-        while state["pending"] and attempts < max_pages:
+        while open_items() and attempts < max_pages:
             await ctx.check_control()
             if adaptive and len(adaptive.documents)>=adaptive.config.max_pages:
                 reason='adaptive_page_budget'
@@ -1036,7 +1048,7 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                 await controlled(ctx,adaptive.rank_pending(state['pending']))
             capacity=min(concurrency,available,max_pages-attempts)
             if adaptive:capacity=min(capacity,adaptive.config.top_k_links,adaptive.config.max_pages-len(adaptive.documents))
-            batch = frontier.batch(state, capacity)
+            batch = frontier.batch({**state, "pending": open_items()}, capacity)
             attempts += len(batch)
             admitted(batch)
             tasks = [asyncio.create_task(capture(item)) for item in batch]
@@ -1062,9 +1074,9 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                     reason='memory_pressure';return []
                 if not available:return []
                 busy={urlsplit(item['url']).hostname or urlsplit(item['url']).scheme for item in inflight}
-                candidates=[item for item in state['pending'] if (urlsplit(item['url']).hostname or urlsplit(item['url']).scheme) not in busy]
-                if frontier.kind=='bfs' and state['pending']:
-                    depth=min(item['depth'] for item in state['pending'])
+                candidates=[item for item in open_items() if (urlsplit(item['url']).hostname or urlsplit(item['url']).scheme) not in busy]
+                if frontier.kind=='bfs' and open_items():
+                    depth=min(item['depth'] for item in open_items())
                     candidates=[item for item in candidates if item['depth']==depth]
                     candidates.sort(key=lambda item:fair_hosts.get(urlsplit(item['url']).hostname or urlsplit(item['url']).scheme,0))
                 selected=frontier.batch({**state,'pending':candidates},min(slots,available))
@@ -1072,7 +1084,7 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                 additions=[(item,asyncio.create_task(capture(item))) for item in selected]
                 tasks.extend(task for _,task in additions)
                 return additions
-            iterator=results_in_order(batch,tasks,stream=stream,refill=refill if stream else None)
+            iterator=results_in_order(batch,tasks,stream=stream,refill=refill if stream else None,check=ctx.check_control)
             try:
                 # Explicit stream mode publishes completed pages immediately.
                 # Pending URLs remain durable until their own atomic commit.
@@ -1161,6 +1173,15 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                     except DispatchMemoryPressure:
                         reason='memory_pressure'
                         break
+                    except CrawlAccessPaused as error:
+                        if held_sites(ctx) is None:
+                            raise
+                        errors.append({"url": url, "reason": error.detail["reason"], "site": error.detail["scope"],
+                                       **({"status_code": error.detail["http_status"]} if error.detail.get("http_status") else {})})
+                        if item in state["pending"]:
+                            held_urls.add(url)  # Stays queued; a resume tries it again.
+                            continue
+                        reason = reason or error.detail["reason"]
                     except (httpx.HTTPError, *BrowserError, ValueError, TimeoutError, LimitReached, OSError, ImportError, RecursionError) as error:
                         reason=session.budget.reason or reason
                         if item in state["pending"]:
@@ -1194,6 +1215,8 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                 if adaptive_reason:
                     reason=reason or adaptive_reason
                     break
+        if held_sites(ctx) is not None:
+            raise held_sites(ctx)
     except (asyncio.CancelledError, JobControl, BudgetExceeded, CrawlAccessPaused):
         # Optional enrichment must not discard an acquired source when the
         # outer JobRunner deadline/cancel wins over capture's inner deadline.

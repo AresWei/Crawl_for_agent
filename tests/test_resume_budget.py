@@ -62,7 +62,7 @@ def test_api_extension_resumes_original_snapshot_without_refetch(tmp_path):
     assert asyncio.run(runner.run(job))["status"] == "partial"
     first = store.observations(job)[0]
     snapshot = store.checkpoint(job, discovery_tieba.STREAM)["cursor"]["snapshot"]
-    with TestClient(service.create_app(tmp_path, runner_override=runner)) as client:
+    with TestClient(service.create_app(tmp_path, runner_override=runner), base_url="http://127.0.0.1") as client:
         headers = {"x-research-token": (paths.root / "state/api-token").read_text()}
         details = client.get(f"/api/jobs/{job}", headers=headers).json()
         assert details["resume_limits"]["max_items"] == {"current": 1, "minimum": 2, "maximum": 1000, "can_increase": True}
@@ -86,7 +86,7 @@ def test_api_rejects_invalid_changes_and_active_terminal_states(tmp_path):
     paths, store, runner, calls = fixture_runtime(tmp_path)
     job = stopped(store, params={"platform": "tieba", "max_items": 20})
     initial = store.job(job)
-    with TestClient(service.create_app(tmp_path, runner_override=runner)) as client:
+    with TestClient(service.create_app(tmp_path, runner_override=runner), base_url="http://127.0.0.1") as client:
         headers = {"x-research-token": (paths.root / "state/api-token").read_text()}
         for body in ({"max_items": True}, {"max_items": "30"}, {"max_items": 30.0}, {"max_items": None},
                      {"max_items": 0}, {"max_items": 1001}, {"max_items": 20}, {"max_items": 19},
@@ -109,7 +109,7 @@ def test_legacy_pending_and_nonplatform_resume_remain_supported(tmp_path):
         return {"status": "complete"}
     runner.register("ordinary", ordinary)
     job = stopped(store, kind="ordinary")
-    with TestClient(service.create_app(tmp_path, runner_override=runner)) as client:
+    with TestClient(service.create_app(tmp_path, runner_override=runner), base_url="http://127.0.0.1") as client:
         headers = {"x-research-token": (paths.root / "state/api-token").read_text()}
         assert client.get(f"/api/jobs/{job}", headers=headers).json()["resume_limits"] is None
         assert client.post(f"/api/jobs/{job}/resume", headers=headers, json={"max_items": 4}).status_code == 422

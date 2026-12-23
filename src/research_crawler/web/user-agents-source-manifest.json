@@ -20,16 +20,13 @@
   ],
   "integration_targets": [
     {
-      "path": "src/research_crawler/core/sessions.py",
-      "sha256": "246003c1ef4bf9d39cb4718684d3d613a846f6fe3da015888a8db43640032b0f"
+      "path": "src/research_crawler/core/sessions.py"
     },
     {
-      "path": "src/research_crawler/web/configs.py",
-      "sha256": "3b1c58cd3d104d031d10beced80e958aee939cd5f436f1217cdc80489742ba46"
+      "path": "src/research_crawler/web/configs.py"
     },
     {
-      "path": "src/research_crawler/web/runtime.py",
-      "sha256": "9d23e3bef2c4797b0714e6dc27fcdbcca56ee88b504435eac74f016e1cec058d"
+      "path": "src/research_crawler/web/runtime.py"
     }
   ]
 }

@@ -20,7 +20,7 @@ def test_database_config_private_api_and_reject_credentials_before_job(tmp_path)
     async def unused(context):
         raise AssertionError('Rejected input must never execute')
     runner.register('export.remote', unused)
-    with TestClient(create_app(tmp_path, runner_override=runner)) as client:
+    with TestClient(create_app(tmp_path, runner_override=runner), base_url="http://127.0.0.1") as client:
         headers = {'x-research-token': (tmp_path/'state/api-token').read_text()}
         secret = 'fixture-database-secret-never-in-history'
         config = {'name':'fixture', 'backend':'postgresql', 'dsn':f'postgresql://tester:{secret}@127.0.0.1/test'}

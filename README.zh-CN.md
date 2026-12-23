@@ -81,7 +81,7 @@ grok plugin install crawl-for-agent --trust
 
 | 方式 | 怎么计费 | 目前情况 |
 |---|---|---|
-| 你的智能体，在它自己的对话里写 | 用它自己的套餐或 API | 能调用 MCP 或命令行的工具都可以 |
+| 你的智能体，在它自己的对话里写 | 用它自己的套餐或 API | 已用标准 MCP 客户端测试，还没有在各个智能体工具里逐一验收 |
 | `codex` 后端（内置回答的默认方式） | 用 ChatGPT 账号登录的 Codex CLI | 在 Windows 上有真实样本 |
 | `api` 后端 | 你自己的 OpenAI 兼容、Anthropic 或 xAI 密钥 | 只用模拟接口测试过 |
 

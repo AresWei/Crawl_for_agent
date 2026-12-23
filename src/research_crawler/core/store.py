@@ -66,6 +66,17 @@ def reject_credential_headers(params: dict) -> None:
         headers = item.get("headers") if isinstance(item, dict) else None
         if isinstance(headers, dict) and any(_CREDENTIAL_HEADER.search(str(name)) for name in headers):
             raise ValueError("Credential headers are not accepted in task parameters; save a site account instead")
+        if isinstance(item, dict) and item.get("cookies"):
+            raise ValueError("Cookies are not accepted in task parameters; save a site account instead")
+    if _has_login_in_address(params):
+        raise ValueError("An address with a user name and password is not accepted in task parameters")
+
+
+def _has_login_in_address(value) -> bool:
+    if isinstance(value, str):
+        return re.match(r"\s*[a-z][a-z0-9+.-]*://[^/?#\s@]*:[^/?#\s]*@", value[:2000], re.I) is not None
+    items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    return any(_has_login_in_address(item) for item in items)
 
 
 TRANSITIONS = {

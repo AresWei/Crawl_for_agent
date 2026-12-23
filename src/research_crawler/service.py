@@ -27,6 +27,9 @@ from .core.accounts import AccountStore, ProxyStore
 from .core.errors import ignored_parameters, safe_message
 
 
+LIBRARY_KINDS = frozenset({"search.local", "answer.local"})
+
+
 class NewJob(BaseModel):
     kind: str
     params: dict = Field(default_factory=dict)
@@ -102,6 +105,7 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
     else:
         runner, modules = runner_override, {"test": {"status": "registered"}}
     active: dict[str, asyncio.Task] = {}
+    library: set[str] = set()
     admission = asyncio.Lock()
     codex_health_cache = {'expires':0.0, 'value':None}
     codex_health_lock = asyncio.Lock()
@@ -137,7 +141,7 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
     @app.middleware("http")
     async def local_access(request: Request, call_next):
         # Compare the raw header: URL parsing accepts malformed values such as 127.0.0.1:80.example.
-        if re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\]|testserver)(?::\d{1,5})?",
+        if re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::\d{1,5})?",
                         request.headers.get("host", ""), re.I) is None:
             return JSONResponse({"detail": "Local host required"}, status_code=403)
         origin = request.headers.get("origin")
@@ -148,6 +152,8 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
             if not secrets.compare_digest(provided.encode("utf-8"), token.encode("utf-8")):
                 return JSONResponse({"detail": "Local API authentication required"}, status_code=401)
             length = request.headers.get("content-length", "0")
+            if "chunked" in request.headers.get("transfer-encoding", "").lower():
+                return JSONResponse({"detail": "Send the request with a Content-Length"}, status_code=411)
             if not length.isdigit() or int(length) > 32_000_000:
                 return JSONResponse({"detail": "The request body is larger than 32 MB"}, status_code=413)
         response = await call_next(request)
@@ -380,6 +386,7 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
         active[job_id] = task
         def finished(done):
             active.pop(job_id, None)
+            library.discard(job_id)
             if not done.cancelled():
                 done.exception()  # Consume worker failures; persisted state remains authoritative.
         task.add_done_callback(finished)
@@ -428,16 +435,21 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
             if type(body.params.get("max_pages", 8)) is not int or not 1 <= body.params.get("max_pages", 8) <= 50:
                 raise HTTPException(422, "max_pages must be between 1 and 50")
         async with admission:
-            if len(active) >= 2:
-                raise HTTPException(429, "Two tasks are already running; wait or pause one")
+            # Reading the saved library takes no network and no browser, so it does not wait for a slot.
+            reading = body.kind in LIBRARY_KINDS
+            if len(library if reading else active.keys() - library) >= (4 if reading else 2):
+                raise HTTPException(429, "Too many library searches at once; try again in a moment" if reading else
+                                    "Two tasks are already running; wait or pause one")
             try:
                 reject_credential_headers(body.params)
                 job = await asyncio.to_thread(store.create_job, body.kind, body.params)
             except ValueError as error:
                 raise HTTPException(422, safe_message(error) or
                     '任务参数无效。API 回答请指定配置名称，密钥和连接参数应在模型 API 配置中保存。') from None
+            if reading:
+                library.add(job["id"])
             launch(job["id"])
-        ignored = await asyncio.to_thread(ignored_parameters, body.params)
+        ignored = await asyncio.to_thread(ignored_parameters, body.params, body.kind)
         return {**job, "ignored_parameters": ignored} if ignored else job
 
     @app.get("/api/jobs/{job_id}")

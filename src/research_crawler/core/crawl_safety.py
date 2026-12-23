@@ -16,10 +16,46 @@ from .errors import BlockedAddress
 class CrawlAccessPaused(RuntimeError):
     """A site restriction or shared budget paused collection at a durable boundary."""
 
-    def __init__(self, detail):
+    def __init__(self, detail, scopes=()):
         super().__init__(detail["reason"])
         self.detail = detail
+        self.scopes = frozenset(scopes)
         self.summary = None
+
+
+def isolate_sites(context):
+    """Let one refused site stop only itself, for tasks that read several independent sites.
+
+    Tasks with an account keep the stricter rule: any refusal pauses the whole task.
+    """
+    if not context.params.get("account") and not hasattr(context, "_site_holds"):
+        context._site_holds = []
+
+
+def _hold(context, detail, scopes):
+    error = CrawlAccessPaused(detail, scopes)
+    holds = getattr(context, "_site_holds", None)
+    if holds is None or detail["reason"] == "shared_request_budget":
+        context._crawl_pause = error
+    elif all(error.scopes != known.scopes for known in holds):
+        holds.append(error)
+    return error
+
+
+def site_is_held(context, url):
+    scopes = set(access_scopes(url, "web"))
+    return any(scopes & error.scopes for error in getattr(context, "_site_holds", ()))
+
+
+def held_sites(context):
+    """One pause that names every refused site, so that one confirmation covers them all."""
+    holds = getattr(context, "_site_holds", None)
+    if not holds:
+        return None
+    detail = dict(holds[0].detail)
+    if len(holds) > 1:
+        detail["also"] = [dict(error.detail) for error in holds[1:]]
+    return CrawlAccessPaused(detail, frozenset().union(*(error.scopes for error in holds)))
 
 
 def access_scopes(url, platform):
@@ -99,9 +135,16 @@ SERVICE_PORTS = frozenset({8946, 8950})
 _PUBLIC_KINDS = frozenset({"research.answer", "web.search"})
 
 
+# IPv6 blocks whose last 32 bits are an IPv4 address: compatible, translated and NAT64.
+_EMBEDDED_IPV4 = tuple(ipaddress.ip_network(block) for block in ("::/96", "::ffff:0:0:0/96", "64:ff9b::/96"))
+
+
 def _is_private(address):
     value = ipaddress.ip_address(address.split("%", 1)[0])
-    value = getattr(value, "ipv4_mapped", None) or value
+    if value.version == 6:
+        value = value.ipv4_mapped or value
+    if value.version == 6 and int(value) > 1 and any(value in block for block in _EMBEDDED_IPV4):
+        value = ipaddress.ip_address(int(value) & 0xFFFFFFFF)
     return not value.is_global or value.is_multicast
 
 
@@ -119,7 +162,15 @@ def _addresses(host):
         return None
 
 
-_FAKE_IP = ipaddress.ip_network("198.18.0.0/15")
+# Clash, mihomo and sing-box answer public names from these ranges in fake-ip mode and look
+# the name up at the proxy. Such an answer says nothing about the target, and nothing else
+# lives there. Every other address in the same answer is still checked.
+_FAKE_IP = tuple(ipaddress.ip_network(block) for block in ("198.18.0.0/15", "fc00::/18", "fdfe:dcba:9876::/64"))
+
+
+def _is_fake(address):
+    value = ipaddress.ip_address(address.split("%", 1)[0])
+    return any(value in block for block in _FAKE_IP if block.version == value.version)
 
 
 def _resolved(host):
@@ -127,11 +178,7 @@ def _resolved(host):
         found = sorted({item[4][0] for item in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)})
     except (OSError, UnicodeError):
         return []  # The request itself reports the lookup failure.
-    # Clash, mihomo and sing-box answer every public name from this range in fake-ip
-    # mode and look the name up at the proxy, so the answer says nothing about the target.
-    if any(ipaddress.ip_address(value.split("%", 1)[0]) in _FAKE_IP for value in found if ":" not in value):
-        return []
-    return found
+    return [value for value in found if not _is_fake(value)]
 
 
 def _service_ports(paths):
@@ -164,11 +211,34 @@ async def _host_addresses(context, host):
     return known[host]
 
 
-async def guard_network_scope(context, url):
+def _names_local_host(host):
+    """An address or name that can only mean the user's own network."""
+    literal = _addresses(host)
+    if literal is not None:
+        return any(_is_private(value) for value in literal)
+    return "." not in host or host.endswith((".local", ".lan", ".internal", ".home.arpa"))
+
+
+def _task_urls(params):
+    urls = _seed_urls(params.get("urls")) + _seed_urls(params.get("url"))
+    domain = params.get("domain")
+    if isinstance(domain, str) and domain:
+        urls += _seed_urls(domain) or ["https://" + domain.strip("/")]
+    return urls
+
+
+async def guard_connection(context, url, address):
+    """Check the address that was really reached; a name can resolve differently the second time."""
+    if address and not _is_fake(address) and _is_private(address):
+        await guard_network_scope(context, url, reached=address)
+
+
+async def guard_network_scope(context, url, *, reached=None):
     """Keep collection out of this program's own service and, by default, private networks.
 
     A task may read the private hosts named in its own seed URLs (local documentation, a
-    LAN wiki). A public page, redirect, link or search result may not lead into a private
+    LAN wiki) when they are written as a local name or address. A public page, redirect,
+    link or search result, or a public name that points inside, may not lead into a private
     address. ``network_scope`` overrides this: "public" never allows private addresses,
     "any" always does. The program's own local ports are never collected.
     """
@@ -179,7 +249,7 @@ async def guard_network_scope(context, url):
     if scope not in {"seeded", "public", "any"}:
         raise ValueError("network_scope must be seeded, public or any")
     host = parsed.hostname.lower().rstrip(".")
-    addresses = await _host_addresses(context, host)
+    addresses = [reached] if reached else await _host_addresses(context, host)
     private = [value for value in addresses if _is_private(value)]
     if not private:
         return
@@ -190,14 +260,16 @@ async def guard_network_scope(context, url):
     if scope == "any":
         return
     if scope == "seeded":
-        seeds = _seed_urls(context.params.get("urls"))
+        seeds = _task_urls(context.params)
         if not seeds and getattr(context, "kind", "") not in _PUBLIC_KINDS:
             return  # Not a URL task: platform, export and signing endpoints are fixed by the program.
         for seed in seeds:
             seed_host = (urlsplit(seed).hostname or "").lower().rstrip(".")
-            if seed_host and (seed_host == host or set(private) & set(await _host_addresses(context, seed_host))):
+            if seed_host and _names_local_host(seed_host) and (
+                    seed_host == host or set(private) & set(await _host_addresses(context, seed_host))):
                 return
-    raise BlockedAddress("A private or local network address was refused; set network_scope to any to allow it")
+    raise BlockedAddress("A private or local network address was refused; to collect it, set network_scope to any, "
+                         "or for the MCP server RESEARCH_MCP_ALLOW_PRIVATE_NETWORK=1")
 
 
 async def before_crawl_request(context, url, *, platform="web"):
@@ -207,9 +279,7 @@ async def before_crawl_request(context, url, *, platform="web"):
         return
     held = await asyncio.to_thread(_admit, context.store, scopes, _request_limits(context))
     if held:
-        error = CrawlAccessPaused(held)
-        context._crawl_pause = error
-        raise error
+        raise _hold(context, held, scopes)
 
 
 def _save_hold(store, scopes, reason, status, retry_after):
@@ -237,9 +307,7 @@ async def pause_for_access(context, url, *, reason, platform="web", retry_after=
     if not scopes:
         return
     held = await asyncio.to_thread(_save_hold, context.store, scopes, reason, status, retry_after)
-    error = CrawlAccessPaused(held)
-    context._crawl_pause = error
-    raise error
+    raise _hold(context, held, scopes)
 
 
 def response_restriction(status, headers, *, platform="web"):
@@ -270,16 +338,15 @@ def confirm_access_resume(db, summary, *, confirm):
         if confirm:
             raise ValueError("This task has no site access hold to confirm")
         return
-    resume_after = detail.get("resume_after")
-    if resume_after is not None and resume_after > time.time():
+    details = [detail, *(item for item in detail.get("also", []) if isinstance(item, dict))]
+    waits = [item.get("resume_after") for item in details]
+    if all(wait is not None and wait > time.time() for wait in waits):
         raise ValueError("The site's waiting period has not ended")
-    signal = detail.get("signal")
-    if not isinstance(signal, str):
-        return
-    manual = db.execute(
-        "SELECT 1 FROM crawl_access_holds WHERE signal=? AND resume_after IS NULL", (signal,),
-    ).fetchone()
+    signals = [item["signal"] for item in details if isinstance(item.get("signal"), str)]
+    manual = [signal for signal in signals if db.execute(
+        "SELECT 1 FROM crawl_access_holds WHERE signal=? AND resume_after IS NULL", (signal,)).fetchone()]
     if manual and not confirm:
-        raise ValueError("Confirm that the site has restored authorised access before resuming")
-    if manual:
+        raise ValueError("Confirm that the site has restored authorised access before resuming: "
+                         "use Resume in the workbench, or research-crawler resume with --confirm-access")
+    for signal in manual:
         db.execute("DELETE FROM crawl_access_holds WHERE signal=? AND resume_after IS NULL", (signal,))

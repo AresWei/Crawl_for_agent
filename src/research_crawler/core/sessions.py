@@ -5,16 +5,18 @@ import asyncio
 import json
 import time
 import weakref
+import zlib
 from dataclasses import dataclass
 from functools import wraps
 from http.cookiejar import DefaultCookiePolicy
 from urllib.parse import unquote, urlsplit
 
 import httpx
+from httpx._decoders import IdentityDecoder  # httpx is pinned to one exact version.
 
 from .accounts import AccountStore, ProxyStore
-from .crawl_safety import CrawlAccessPaused, before_crawl_request, pause_for_access, response_restriction
-from .errors import BlockedAddress
+from .crawl_safety import CrawlAccessPaused, before_crawl_request, guard_connection, pause_for_access, response_restriction
+from .errors import BlockedAddress, UnreadableEncoding
 from .jobs import BudgetExceeded, JobContext, JobControl
 from .browser_providers import (validate_provider_options, provider_runtime,
     PlaywrightAdapter, PatchrightAdapter, NonCdpBudgetBridge)
@@ -114,8 +116,42 @@ class BudgetStream(httpx.AsyncByteStream):
         await self.wrapped.aclose()
 
 
+class UnpackedStream(httpx.AsyncByteStream):
+    """Unpack in small steps, so that a few kilobytes cannot become gigabytes in memory."""
+    step = 65536
+
+    def __init__(self, wrapped, coding, maximum):
+        self.wrapped, self.coding, self.maximum = wrapped, coding, maximum
+
+    async def __aiter__(self):
+        unpacker, total = zlib.decompressobj(zlib.MAX_WBITS | 32), 0
+        first = self.coding == "deflate"
+        async for part in self.wrapped:
+            while part:
+                try:
+                    data = unpacker.decompress(part, self.step)
+                except zlib.error:
+                    if not first:
+                        raise UnreadableEncoding("The compressed page is damaged") from None
+                    unpacker, first = zlib.decompressobj(-zlib.MAX_WBITS), False
+                    continue
+                first = False
+                part = unpacker.unconsumed_tail
+                total += len(data)
+                if total > self.maximum:
+                    raise UnreadableEncoding("The page is too large after decompression")
+                if data:
+                    yield data
+        if data := unpacker.flush(self.step):
+            yield data
+
+    async def aclose(self):
+        await self.wrapped.aclose()
+
+
 class BudgetTransport(httpx.AsyncBaseTransport):
-    def __init__(self, wrapped, budget, context, platform, binding):
+    def __init__(self, wrapped, budget, context, platform, binding, *, direct=False):
+        self.direct = direct
         self.wrapped, self.budget = wrapped, budget
         self.context, self.platform = context, platform
         self.binding = binding
@@ -126,6 +162,17 @@ class BudgetTransport(httpx.AsyncBaseTransport):
         await before_crawl_request(self.context, request.url, platform=self.platform)
         await self.budget.before_request(request)
         response = await self.wrapped.handle_async_request(request)
+        try:
+            codings = [name for value in response.headers.get_list("content-encoding", split_commas=True)
+                       if (name := value.strip().lower()) not in {"", "identity"}]
+            if len(codings) > 1 or not set(codings) <= {"gzip", "x-gzip", "deflate"}:
+                raise UnreadableEncoding("The page uses an unsupported or repeated compression")
+            if self.direct and (stream := response.extensions.get("network_stream")) is not None:
+                reached = stream.get_extra_info("server_addr")
+                await guard_connection(self.context, request.url, reached[0] if reached else None)
+        except BaseException:
+            await response.aclose()
+            raise
         restriction = response_restriction(response.status_code, response.headers, platform=self.platform)
         if restriction:
             await response.aclose()
@@ -133,6 +180,11 @@ class BudgetTransport(httpx.AsyncBaseTransport):
             await pause_for_access(self.context, request.url, reason=reason, platform=self.platform,
                                    retry_after=delay, status=response.status_code)
         response.stream = BudgetStream(response.stream, self.budget)
+        if codings:
+            requested = self.context.params.get("max_html_bytes")
+            response.stream = UnpackedStream(response.stream, codings[0],
+                                             max(64_000_000, requested if type(requested) is int else 0))
+            response._decoder = IdentityDecoder()  # Already unpacked; the header stays for the record.
         return response
 
     async def aclose(self):
@@ -205,7 +257,8 @@ async def open_http(context: JobContext, *, platform="web", account=None, header
     underlying = transport or httpx.AsyncHTTPTransport(proxy=proxy, limits=limits, retries=0,verify=verify,trust_env=False)
     client = ScopedClient(context, cookies=cookies.jar, headers=headers, trust_env=False,
         follow_redirects=False, timeout=effective_timeout,
-        transport=BudgetTransport(underlying, budget, context, platform, identity["binding"]))
+        transport=BudgetTransport(underlying, budget, context, platform, identity["binding"],
+                                  direct=proxy is None and transport is None))
     client = await context.resources.enter_async_context(client)
     cache[key] = client
     context._http_clients = cache
@@ -334,6 +387,9 @@ async def open_browser(context: JobContext, *, platform="web", account=None, hea
             child = JobContext(context.job_id, {**frozen_params, 'max_pages_before_recycle': 0},
                                context.store, context.paths, AsyncExitStack())
             child._network_budget = shared_budget
+            child.kind = getattr(context, 'kind', '')
+            if hasattr(context, '_site_holds'):
+                child._site_holds = context._site_holds
             try:
                 session = await open_browser(child, platform=platform, account=account, headless=headless,
                     init_scripts=init_scripts, headers=headers, require_account=require_account,
@@ -427,6 +483,8 @@ async def open_browser(context: JobContext, *, platform="web", account=None, hea
         restriction = response_restriction(response.status, response.headers, platform=platform)
         if not tracking_active or restriction is None:
             return
+        if hasattr(budget.context, '_site_holds') and not response.request.is_navigation_request():
+            return  # A refused advert or tracker says nothing about the page being read.
 
         async def hold():
             reason, delay = restriction

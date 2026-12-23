@@ -154,7 +154,7 @@ def test_active_web_account_cannot_be_revoked_while_its_client_is_alive(tmp_path
 
     runner.register("web.collect", collect)
     app = create_app(tmp_path, runner_override=runner)
-    with TestClient(app) as client:
+    with TestClient(app, base_url="http://127.0.0.1") as client:
         headers = {"x-research-token": (tmp_path / "state/api-token").read_text()}
         response = client.post("/api/jobs", headers=headers, json={"kind": "web.collect",
             "params": {"urls": ["https://example.test/"], "account": "selected"}})

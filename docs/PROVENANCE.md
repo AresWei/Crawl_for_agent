@@ -17,13 +17,13 @@ Three smaller components came in through those two projects:
 | `douyin_sign.js` from ShilongLee/Crawler, through MediaCrawler | `src/research_crawler/platforms/` | [Non-Commercial License 1.0](../licenses/shilonglee-crawler/LICENSE) |
 | `zhihu.js` from tiam-bloom/zhihuQuestionAnswer, through MediaCrawler | `src/research_crawler/platforms/zhihu/` | Learning and exchange only, by its file header; no licence file upstream |
 
-The freeze records describe upstream acquisition, including historical archive locations. Archives and complete upstream checkouts are not bundled. Incorporated code and its source manifests are retained under `src/`.
+The freeze records describe upstream acquisition, including historical archive locations. Archives and complete upstream checkouts are not bundled. Incorporated code and its source manifests are retained under `src/`. A manifest gives the hash of the upstream file, and the hash of the file here only while that file is unchanged since it was brought in; later changes are in the Git history. A test compares every hash that is given.
 
 ## Included
 
 - Integrated Python application and required frontend/JavaScript/GraphQL assets.
 - Selected runtime entry scripts, scoped Chrome extension, and a portable Skill template.
-- English-first documentation, Chinese translation, capability status and five generated concept illustrations.
+- English-first documentation, Chinese translation, capability status and six generated concept illustrations.
 - Upstream licenses, attribution and source provenance.
 - The `migrate_*.py` and `adaptive_migration.py` scripts that produced the incorporated files. They are kept as a record and need the full upstream trees to run.
 

@@ -70,7 +70,7 @@ async def test_wait_survives_restart_and_preserves_committed_source(tmp_path, mo
     assert store.checkpoint(job["id"], "fixture")["cursor"] == "two"
 
     _, reopened, second_runner = runtime(tmp_path, collect)
-    other = reopened.create_job("media.download", {})
+    other = reopened.create_job("media.download", {"network_scope": "any"})
     other_result = await second_runner.run(other["id"])
     assert other_result["summary"]["access_pause"]["signal"] == hold["signal"]
     assert requests == ["/one", "/two"]
@@ -99,7 +99,7 @@ async def test_access_refusal_stops_all_automatic_retries(tmp_path):
     _, store, runner = runtime(tmp_path, collect)
     first = store.create_job("web.collect", {})
     assert (await runner.run(first["id"]))["summary"]["reason"] == "access_denied"
-    second = store.create_job("media.download", {})
+    second = store.create_job("media.download", {"network_scope": "any"})
     assert (await runner.run(second["id"]))["summary"]["reason"] == "access_denied"
     assert requests == ["owned.test"]
     with pytest.raises(ValueError, match="Confirm"):
@@ -128,7 +128,7 @@ async def test_operator_request_budget_is_shared(tmp_path):
         json.dumps({"host:owned.test": 1}), encoding="utf-8")
     first = store.create_job("web.collect", {})
     assert (await runner.run(first["id"]))["status"] == "complete"
-    second = store.create_job("media.download", {})
+    second = store.create_job("media.download", {"network_scope": "any"})
     assert (await runner.run(second["id"]))["summary"]["reason"] == "shared_request_budget"
     assert requests == ["/document"]
 
@@ -201,7 +201,7 @@ async def test_browser_limit_stops_later_http_without_loading_it(tmp_path):
         assert outcome["summary"]["reason"] == "rate_limited", outcome["error"]
         assert requests.count("/document") == 1
         before = len(requests)
-        http = store.create_job("media.download", {})
+        http = store.create_job("media.download", {"network_scope": "any"})
         assert (await runner.run(http["id"]))["summary"]["reason"] == "rate_limited"
         assert len(requests) == before
     finally:

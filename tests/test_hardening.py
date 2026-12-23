@@ -1,7 +1,6 @@
 """Regressions found by the December 2026 independent review."""
 import json
 import os
-import signal
 import stat
 import subprocess
 import sys
@@ -314,8 +313,7 @@ def cli(tmp_path, *args):
     return [sys.executable, "-m", "research_crawler.cli", "--home", str(tmp_path), *args]
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX signals")
-@pytest.mark.parametrize("how", [signal.SIGKILL, signal.SIGTERM])
+@pytest.mark.parametrize("how", ["kill", "terminate"])
 def test_killed_command_line_task_can_be_resumed(tmp_path, site, how):
     environment = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     process = subprocess.Popen(cli(tmp_path, "collect", *[f"{site}/slow{i}" for i in range(4)]), env=environment,
@@ -323,7 +321,7 @@ def test_killed_command_line_task_can_be_resumed(tmp_path, site, how):
     store, deadline = Store(tmp_path / "state/research.db"), time.monotonic() + 30
     while time.monotonic() < deadline and not (store.jobs() and store.counts(store.jobs()[0]["id"])["records"]):
         time.sleep(.1)
-    process.send_signal(how)
+    getattr(process, how)()
     process.wait(timeout=20)
     job = store.jobs()[0]
     resumed = subprocess.run(cli(tmp_path, "resume", job["id"]), env=environment, capture_output=True, text=True, timeout=60)

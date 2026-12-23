@@ -167,8 +167,8 @@ async def _host_addresses(context, host):
 async def guard_network_scope(context, url):
     """Keep collection out of this program's own service and, by default, private networks.
 
-    A task whose own seed URLs are private may stay there (local documentation, a LAN
-    wiki). A public page, redirect, link or search result may not lead into a private
+    A task may read the private hosts named in its own seed URLs (local documentation, a
+    LAN wiki). A public page, redirect, link or search result may not lead into a private
     address. ``network_scope`` overrides this: "public" never allows private addresses,
     "any" always does. The program's own local ports are never collected.
     """
@@ -194,8 +194,8 @@ async def guard_network_scope(context, url):
         if not seeds and getattr(context, "kind", "") not in _PUBLIC_KINDS:
             return  # Not a URL task: platform, export and signing endpoints are fixed by the program.
         for seed in seeds:
-            seed_host = urlsplit(seed).hostname
-            if seed_host and any(_is_private(value) for value in await _host_addresses(context, seed_host.lower().rstrip("."))):
+            seed_host = (urlsplit(seed).hostname or "").lower().rstrip(".")
+            if seed_host and (seed_host == host or set(private) & set(await _host_addresses(context, seed_host))):
                 return
     raise BlockedAddress("A private or local network address was refused; set network_scope to any to allow it")
 

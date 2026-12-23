@@ -72,6 +72,7 @@ async def test_actual_static_script_baseline_vs_http_first_and_dynamic_once(tmp_
         'old':{'document_requests':2,'browser_launches':1},'new':{'document_requests':1,'browser_launches':0},
         'dynamic':{'document_requests':2,'browser_launches':1},**timings}
     target=Path(__file__).resolve().parents[1]/'artifacts/http-adequacy-local-benchmark.json'
+    target.parent.mkdir(exist_ok=True)
     target.write_text(json.dumps(report,indent=2),encoding='utf-8')
 
 

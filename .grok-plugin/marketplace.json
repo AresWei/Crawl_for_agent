@@ -5,7 +5,7 @@
   "plugins": [
     {
       "name": "crawl-for-agent",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Evidence-backed research across X (Grok X Search), the open web and Chinese platforms.",
       "category": "research",
       "author": {"name": "AresWei"},

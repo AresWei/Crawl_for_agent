@@ -1,0 +1,31 @@
+name: Bug report / 问题反馈
+description: Something does not work as described / 和说明不一致
+body:
+  - type: markdown
+    attributes:
+      value: "Remove cookies, tokens, account names and personal data first. / 请先去掉 Cookie、令牌、账号名和个人数据。"
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / 发生了什么，你期望什么？
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Command or task parameters / 命令或任务参数
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Job status, error or summary / 任务状态、错误或摘要
+      render: text
+  - type: input
+    id: env
+    attributes:
+      label: Version, system and Python version / 版本、系统和 Python 版本
+      placeholder: "research-crawler --version; Windows 11; Python 3.12"
+    validations:
+      required: true

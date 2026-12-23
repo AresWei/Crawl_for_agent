@@ -2,40 +2,71 @@
 
 **从网页与平台内容，到有据可查的回答。**
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [环境准备](docs/GETTING_STARTED.md) · [架构](docs/ARCHITECTURE.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [开始使用](docs/GETTING_STARTED.md) · [使用说明](docs/USAGE.md) · [架构](docs/ARCHITECTURE.md) · [Grok](docs/GROK.md#中文说明)
 
 ![Crawl_for_agent](docs/assets/hero.png)
 
-Crawl_for_agent 是一个自主构建、面向智能体的研究程序。初版用**两天一夜**从零搭建项目工程与统一架构，贯通来源采集、会话管理、证据保存和研究回答。
+Crawl_for_agent 是给 AI 智能体用的本机研究工具。它把网页、中文平台和 X 上的帖子、本机文件收进你电脑上的同一个资料库；智能体可以搜这个资料库、据此回答，并指出每个结论出自哪一段原文。
 
-网页、平台内容、搜索与分析共用一套任务系统。可以通过智能体、本机工作台或命令行使用；采集的资料会留下来，继续服务下一个问题。
+程序只在你自己的电脑上运行，只监听 `127.0.0.1`。可以通过 MCP、命令行、本机 HTTP 接口或浏览器工作台使用。
 
-## 核心能力
+> **先看许可。** 仓库里有来自 [Crawl4AI](https://github.com/unclecode/crawl4ai)（Apache-2.0，要求署名）和 [MediaCrawler](https://github.com/NanmiCoder/MediaCrawler)（**非商业学习许可证**）的代码，还有 html2text（GPL-3.0）。平台采集部分只能用于学习和研究，整个仓库没有统一的商用许可。详见 [LICENSE.md](LICENSE.md)。
+
+## 快速开始
+
+需要 Python 3.12 或更高版本。
+
+```bash
+git clone https://github.com/AresWei/Crawl_for_agent.git
+cd Crawl_for_agent
+python -m venv .venv
+source .venv/bin/activate          # Windows PowerShell：.venv\Scripts\Activate.ps1
+pip install -e ".[mcp]"
+python -m playwright install chromium   # 可选：只有需要浏览器的页面才用得到
+
+research-crawler collect https://example.com --max-pages 1
+research-crawler serve                  # 工作台：http://127.0.0.1:8946
+```
+
+Windows 上也可以用仓库里的脚本，运行环境、缓存和浏览器都会留在项目目录里。两种方式都写在[开始使用](docs/GETTING_STARTED.md)。
+
+想让智能体调用，就保持 `research-crawler serve` 运行，再把 MCP 服务加进去，例如 Claude Code：
+
+```bash
+claude mcp add crawl-for-agent -- /path/to/Crawl_for_agent/.venv/bin/research-crawler-mcp
+```
+
+其他工具的配置和可用的工具清单见[智能体接入](docs/AGENT_INTEGRATION.md)。
+
+## 能做什么
 
 | 能力 | 可以做什么 |
 |---|---|
-| 网页采集 | 通过 HTTP 或浏览器保存 HTML、Markdown，提取结构化字段，在预算内探索网站并保存截图 |
-| 平台研究 | 接入小红书、抖音、快手、B站、微博、贴吧、知乎适配器，按各平台支持范围采集搜索、详情、创作者内容和评论 |
-| 搜索与回答 | 联网发现来源，检索已采集资料，可选跨语言语义检索，使用关联原文的引用回答 |
-| 会话与签名 | 选择已保存账号，正常登录或导入所选站点会话，将账号与已有代理配对，按支持范围选择本地或独立服务签名 |
-| 媒体与分析 | 下载媒体，按需使用 OCR、转写、视觉理解，并分析已采集评论 |
-| 研究输出 | 保存版本化记录、恢复任务、生成报告，导出到文件或已配置数据库 |
+| 网页采集 | 用 HTTP 或浏览器把网页存成 HTML 和 Markdown，提取字段，在预算内探索网站，截图，读取 PDF、纯文本和本机 HTML 文件 |
+| 平台采集 | 小红书、抖音、快手、B站、微博、贴吧、知乎的搜索、详情、创作者内容和评论，使用你自己登录的账号 |
+| X（通过 Grok） | 用 Grok 的 X Search 找帖子，保存每条帖子的公开原文作为证据；Grok 自己的概览单独存放，不当作引用 |
+| 搜索与回答 | 搜索公网或已存资料，可选跨语言检索；回答里的每个结论都要对得上一段引文 |
+| 阅读与证据 | 从引文跳回原文位置，导出可离线核对的报告和证据包 |
+| 评论与媒体 | 给已采集的评论分类并出报告，下载媒体，在本机做 OCR 和语音转写 |
+| 导出 | JSON、JSONL、CSV、Excel、SQLite，或你自己的 MySQL、PostgreSQL、MongoDB |
+
+哪些在真实网站上试过、哪些只用构造样本测过，[能力矩阵](docs/CAPABILITIES.md)里逐条写明。简单说：小红书、B站、贴吧有真实样本；抖音、快手、微博、知乎还差登录后的真实采集；xAI、OpenAI 兼容接口和 Anthropic 的真实调用还没做过。
 
 ![平台研究](docs/assets/platform-research.png)
 
-## 一条连贯的研究流程
+## 一个回答是怎么来的
 
 **发现 → 采集 → 阅读 → 回答 → 复用**
 
-搜索找到候选来源，采集保存真实材料及来源信息。回答从记录中选择原文引用，再逐条检查结论是否获得支持。留下的研究资料库可以继续检索、导出或用于后续任务。
+搜索结果只是线索。程序会打开网页，把正文连同地址、时间和内容哈希存下来，再写出必须引用这些原文的回答。随后逐条核对，引文撑不住的结论会被去掉。网页打不开或预算用完时，任务以 `partial` 结束并说明缺了什么，之后可以接着跑，已经存下的不会重新抓。
 
 ![证据流程](docs/assets/evidence-flow.png)
 
-任务共用预算、断点和资源管理。来源暂时不可用或任务达到上限时，程序保留已取得的材料与已审核结论，并说明实际覆盖范围。
+也可以不用内置的回答步骤：让智能体通过工具采集和检索，再由它自己根据存下的原文来写。
 
 ## 接入 Grok
 
-Grok 的 X Search 能搜到普通网页搜索覆盖不到的内容：X 上的帖子、用户和讨论串。`x.search` 用它找到帖子，再保存帖子原文，让 X 上的讨论和网页、小红书、抖音、微博内容进入同一个证据库。xAI 配置也可以用来生成带引用的回答；Grok Build 插件（MCP 服务、研究 Skill、`/pulse` 命令）把这些能力带进 Grok Build CLI，同一个 MCP 服务也能在 Claude Code 和 Codex 中使用。
+X 上的大部分帖子，普通网页搜索搜不到。`x.search` 用 Grok 的 X Search 找到它们，再把公开原文和网页、中文平台的帖子存在一起。Grok Build 插件包含 MCP 服务、研究 Skill 和 `/pulse` 命令，后者用来对比 X 和中文平台上的讨论。
 
 ![X、网页与中文平台的统一证据链](docs/assets/grok-x-research.png)
 
@@ -44,47 +75,31 @@ grok plugin marketplace add https://github.com/AresWei/Crawl_for_agent
 grok plugin install crawl-for-agent --trust
 ```
 
-配置、费用与验证范围见 [Grok 集成说明](docs/GROK.md#中文说明)。
+配置、费用和还没验证的部分见 [Grok 集成说明](docs/GROK.md#中文说明)。
 
-## 面向 Agent Harness
+## 由谁来写回答
 
-用户可以通过 [Skill 模板](skill/research-crawler/SKILL.md)、CLI 或本机 HTTP API 接入智能体工具。智能体负责组织研究，程序负责采集、保存和返回证据。**Codex 已有本机 Windows 环境的真实使用样本；Claude Code 等 Agent Harness 可按这些接口进行接入，其端到端配置尚未验收。**
+| 方式 | 怎么计费 | 目前情况 |
+|---|---|---|
+| 你的智能体，在它自己的对话里写 | 用它自己的套餐或 API | 能调用 MCP 或命令行的工具都可以 |
+| `codex` 后端（内置回答的默认方式） | 用 ChatGPT 账号登录的 Codex CLI | 在 Windows 上有真实样本 |
+| `api` 后端 | 你自己的 OpenAI 兼容、Anthropic 或 xAI 密钥 | 只用模拟接口测试过 |
 
-![智能体接入](docs/assets/agent-harness.png)
+程序不会自作主张从账号切换到付费 API。配置见[模型 API 指南](docs/MODEL_API.md)。
 
-用户自主选择研究回答方式。在智能体对话中，模型访问遵循用户在该工具中的配置。程序内的 `codex` 后端通过 Codex CLI 使用 ChatGPT 账号登录及其可用额度；`api` 后端使用用户另行配置的 API 密钥和接口，按提供方规则计量，不使用 ChatGPT 或 Claude 的订阅登录。程序尚无内置的 Claude 订阅账号后端。
-
-新建 `research.answer` 和 `answer.model` 任务默认使用 Codex；用户明确选择 API 后才使用已保存配置，不自动切换。OpenAI 兼容、Anthropic 与 xAI API 实现已通过本机模拟验证，尚未验收真实提供方调用。接入方式与配置步骤见 [Agent 接入指南](docs/AGENT_INTEGRATION.md)和[模型 API 指南](docs/MODEL_API.md)。
-
-## 用自然语言提出任务
+## 可以这样问
 
 > 找到这项行为的官方文档，保存相关网页，再用原文引用解释它。
 
-> 采集选定创作者近期的帖子和评论，总结反复出现的问题，并把每项发现关联到原始内容。
+> 采集这个创作者近期的帖子和评论，大家反复在问什么？每一条都附上原帖。
 
-> 只使用我已经采集的资料，比较不同解释，指出哪些地方证据还不充分。
+> 只用我已经采集的资料：各个来源在哪里说法不一，还缺什么？
 
-任务参数与示例见[使用说明](docs/USAGE.md)。
+## 项目信息
 
-## 环境准备
-
-按照[环境准备指南](docs/GETTING_STARTED.md)配置 Windows、Python 依赖、Node.js，以及任务需要的浏览器组件。模型辅助任务由用户选择智能体工具或程序内回答方式；本地模型按需要启用的可选功能准备。
-
-在已配置的项目目录运行：
-
-```powershell
-.\scripts\research.ps1 status
-.\scripts\start-research.ps1
-```
-
-在 `http://127.0.0.1:8946` 打开工作台。
-
-## 能力状态
-
-[能力矩阵](docs/CAPABILITIES.md)分别列出已实现功能、本地验证与真实平台样本，包括小红书授权采集流程、采集与回答验证，以及各平台剩余工作。
-
-共享任务系统和证据流程见[架构说明](docs/ARCHITECTURE.md)。
+- [更新记录](CHANGELOG.md) · [参与开发](CONTRIBUTING.md) · [安全说明](SECURITY.md) · [代码来源](docs/PROVENANCE.md)
+- 文中插画是[生成的概念图](docs/ARTWORK.md)，不是产品截图。
 
 ## 许可证
 
-[License](LICENSE.md)
+仓库包含多种许可，其中有非商业条款。使用或再分发前请先读 [LICENSE.md](LICENSE.md) 和 [NOTICE.md](NOTICE.md)。

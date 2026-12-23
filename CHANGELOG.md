@@ -1,0 +1,40 @@
+# Changelog / 更新记录
+
+There has been no tagged release yet. Versions below are the package version in `pyproject.toml`.
+
+目前还没有正式发布的版本，下面的版本号对应 `pyproject.toml`。
+
+## 0.1.0.dev1 (unreleased)
+
+### Reading and evidence / 阅读与证据
+- Workbench reading view: quotations open at their place in the source, with folded source text and review details, and 44 px touch targets.
+- Offline HTML report and evidence ZIP, with `scripts/verify-research-evidence.py` to check one on another computer.
+- The maintainer's own Windows acceptance of this part, before it was merged with the Grok work: two runs of 1,229 tests, 184 quotation round trips in three browsers, install and rollback. Screen readers were not tried.
+
+### Agents / 智能体
+- X Search through Grok (`x.search`), an MCP server, and a Grok Build / Claude Code plugin with a `/pulse` command.
+- MCP: `read_record`, `resume_job`, `cancel_job`; `search_saved` returns the matching passages; `status` lists backends, profiles and accounts; `collect_pages` fetches every listed page.
+- `GET /api/records/{key}/{hash}` reads saved text in slices; `view=progress` and `view=brief` keep polling small.
+
+### Security / 安全
+- Pages from the web can no longer lead the program into a private network (`network_scope`), and its own ports are never collected.
+- MCP hosts can collect only `http` and `https` pages, on public addresses unless `RESEARCH_MCP_ALLOW_PRIVATE_NETWORK=1` is set.
+- The program's own state folder and UNC paths are refused as inputs; custom headers are not sent on to another site after a redirect; request bodies are limited to 32 MB; the token file is private from the moment it is created.
+
+### Fixed / 修正
+- `search.local` finds Chinese words inside longer text, no longer slows down as the library grows, and falls back to pages that match most of the words of a question.
+- JSON, plain text and Markdown pages keep their full text; GBK, Big5 and other mislabelled pages decode correctly; a damaged PDF fails that page, not the job.
+- Interrupted jobs are recovered when the command line starts; `Ctrl+C` and service stops leave a resumable job; `collect` exits with an error when nothing was saved.
+- Errors say what went wrong, and misspelled parameter names are reported.
+- `doctor` works in a public clone and with a plain pip install.
+
+### Removed / 移除
+- Image generation, visual understanding, word clouds and the local answer model, with their setup scripts.
+
+### Project / 项目
+- The full test suite runs on Linux and Windows with real browsers for every change.
+- Licence records for html2text (GPL-3.0) and the two signing scripts; see the open question in [LICENSE.md](LICENSE.md).
+
+## 0.1.0.dev0 (2026-11-07)
+
+First public source snapshot.

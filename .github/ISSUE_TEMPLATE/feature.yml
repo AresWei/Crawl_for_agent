@@ -1,0 +1,13 @@
+name: Idea / 功能建议
+description: Something you would like to do with the tool / 你想用它做什么
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to find out or collect? / 你想查什么、采什么？
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you do it today? / 现在是怎么做的？

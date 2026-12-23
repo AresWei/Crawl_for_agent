@@ -51,7 +51,7 @@ jobs:
       - name: Test
         env:
           RESEARCH_TEST_PART: ${{ matrix.part }}/3
-        run: python -m pytest -ra --tb=short --durations=10 -o faulthandler_timeout=300
+        run: python -m pytest -v -ra --tb=short --durations=10 -o faulthandler_timeout=180 -o faulthandler_exit_on_timeout=true
 
   package:
     name: Fresh install and service start

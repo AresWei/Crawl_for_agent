@@ -25,6 +25,7 @@ The freeze records describe upstream acquisition, including historical archive l
 - Selected runtime entry scripts, scoped Chrome extension, and a portable Skill template.
 - English-first documentation, Chinese translation, capability status and five generated concept illustrations.
 - Upstream licenses, attribution and source provenance.
+- The `migrate_*.py` and `adaptive_migration.py` scripts that produced the incorporated files. They are kept as a record and need the full upstream trees to run.
 
 ## Deliberately excluded
 

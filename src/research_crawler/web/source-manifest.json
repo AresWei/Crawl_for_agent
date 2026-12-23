@@ -166,7 +166,7 @@
       "source": "crawl4ai/processors/pdf/processor.py",
       "source_sha256": "f50e0a3d3537b04cf8eb82dddf67f2629f046e74c1841118bfa8fb358a36be08",
       "target": "processors/pdf/processor.py",
-      "target_sha256": "eed5aac371d84c8ec64564dc40c193578ba9ed1a561cb59fce7ae14840fd0f42",
+      "target_sha256": "393a6267ed0dfae91f0cbbe4e5fd78ed414e78309054f12ed00a47a6349f9cf9",
       "changes": "Verbatim source with attribution header"
     },
     {

@@ -330,6 +330,16 @@ def test_killed_command_line_task_can_be_resumed(tmp_path, site, how):
     assert store.counts(job["id"])["records"] == 4
 
 
+def test_two_processes_can_create_the_library_at_once(tmp_path):
+    code = "import sys,time;from research_crawler.core.store import Store;time.sleep(max(0,float(sys.argv[2])-time.time()));Store(sys.argv[1])"
+    environment = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
+    for attempt in range(3):
+        start = str(time.time() + 3)
+        starters = [subprocess.Popen([sys.executable, "-c", code, str(tmp_path / f"{attempt}.db"), start], env=environment,
+                                     stderr=subprocess.PIPE, text=True) for _ in range(6)]
+        assert [process.communicate(timeout=60)[1] for process in starters] == [""] * 6
+
+
 def test_command_line_reports_unknown_jobs_and_empty_collections(tmp_path):
     environment = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     unknown = subprocess.run(cli(tmp_path, "job", "nope"), env=environment, capture_output=True, text=True, timeout=60)

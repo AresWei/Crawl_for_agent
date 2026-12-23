@@ -1,4 +1,5 @@
-* text=auto
+# LF everywhere: licence and source hashes are compared byte for byte, also in a Windows clone.
+* text=auto eol=lf
 *.png binary
 
 # Retain the exact bytes used by the verified candidate wheel.

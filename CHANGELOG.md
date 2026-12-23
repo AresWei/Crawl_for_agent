@@ -24,8 +24,10 @@ There has been no tagged release yet. Versions below are the package version in 
 ### Fixed / 修正
 - `search.local` finds Chinese words inside longer text, no longer slows down as the library grows, and falls back to pages that match most of the words of a question.
 - JSON, plain text and Markdown pages keep their full text; GBK, Big5 and other mislabelled pages decode correctly; a damaged PDF fails that page, not the job.
+- Two programs started at the same moment on a new library no longer fail with a locked database.
 - Interrupted jobs are recovered when the command line starts; `Ctrl+C` and service stops leave a resumable job; `collect` exits with an error when nothing was saved.
 - Errors say what went wrong, and misspelled parameter names are reported.
+- Named browser profiles work on every Windows drive, not only `F:`.
 - `doctor` works in a public clone and with a plain pip install.
 
 ### Removed / 移除

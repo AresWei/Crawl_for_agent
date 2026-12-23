@@ -65,7 +65,7 @@ class NaivePDFProcessorStrategy(PDFProcessorStrategy):
         try:
             import pypdf
         except ImportError:
-            raise ImportError("pypdf is required for PDF processing. Enable the research-crawler pdf optional dependency in its F-drive runtime")
+            raise ImportError("pypdf is required for PDF processing. Install it with: pip install pypdf")
             
         self.image_dpi = image_dpi
         self.image_quality = image_quality
@@ -96,7 +96,7 @@ class NaivePDFProcessorStrategy(PDFProcessorStrategy):
         try:
             from pypdf import PdfReader
         except ImportError:
-            raise ImportError("pypdf is required for PDF processing. Enable the research-crawler pdf optional dependency in its F-drive runtime")
+            raise ImportError("pypdf is required for PDF processing. Install it with: pip install pypdf")
             
         start_time = time()
         result = PDFProcessResult(
@@ -149,7 +149,7 @@ class NaivePDFProcessorStrategy(PDFProcessorStrategy):
             from pypdf import PdfReader
             import pypdf  # For type checking
         except ImportError:
-            raise ImportError("pypdf is required for PDF processing. Enable the research-crawler pdf optional dependency in its F-drive runtime")
+            raise ImportError("pypdf is required for PDF processing. Install it with: pip install pypdf")
             
         import concurrent.futures
         import threading
@@ -256,7 +256,7 @@ class NaivePDFProcessorStrategy(PDFProcessorStrategy):
         try:
             from pypdf.generic import IndirectObject
         except ImportError:
-            raise ImportError("pypdf is required for PDF processing. Enable the research-crawler pdf optional dependency in its F-drive runtime")
+            raise ImportError("pypdf is required for PDF processing. Install it with: pip install pypdf")
             
         if not self.extract_images:
             return []
@@ -439,7 +439,7 @@ class NaivePDFProcessorStrategy(PDFProcessorStrategy):
                 from pypdf import PdfReader
                 reader = PdfReader(pdf_path)
             except ImportError:
-                raise ImportError("pypdf is required for PDF processing. Enable the research-crawler pdf optional dependency in its F-drive runtime")
+                raise ImportError("pypdf is required for PDF processing. Install it with: pip install pypdf")
 
         meta = reader.metadata or {}
         created = self._parse_pdf_date(meta.get('/CreationDate', ''))
@@ -483,7 +483,7 @@ if __name__ == "__main__":
         import pypdf
         from pypdf import PdfReader
     except ImportError:
-        print("pypdf is required for PDF processing. Enable the research-crawler pdf optional dependency in its F-drive runtime")
+        print("pypdf is required for PDF processing. Install it with: pip install pypdf")
         exit(1)
         
     current_dir = Path(__file__).resolve().parent

@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sqlite3
+import time
 import uuid
 import psutil
 from contextlib import closing, contextmanager
@@ -125,8 +126,10 @@ class Store:
                 versions = db.execute("SELECT version FROM schema_info").fetchall()
                 if len(versions) != 1 or versions[0][0] != 1:
                     raise RuntimeError("Unsupported database schema; do not modify this database")
-            db.execute("PRAGMA journal_mode=WAL")
+            self._use_wal(db)
+            # One writer creates the schema; a second process starting now waits for it.
             db.executescript("""
+                BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS schema_info (version INTEGER NOT NULL);
                 INSERT INTO schema_info SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM schema_info);
                 CREATE TABLE IF NOT EXISTS jobs (
@@ -182,6 +185,18 @@ class Store:
                 db.execute("ALTER TABLE jobs ADD COLUMN worker_pid INTEGER")
             if "worker_started" not in columns:
                 db.execute("ALTER TABLE jobs ADD COLUMN worker_started REAL")
+
+    @staticmethod
+    def _use_wal(db: sqlite3.Connection) -> None:
+        # SQLite reports a lock here at once instead of honouring the busy timeout.
+        deadline = time.monotonic() + 15
+        while db.execute("PRAGMA journal_mode").fetchone()[0] != "wal":
+            try:
+                db.execute("PRAGMA journal_mode=WAL")
+            except sqlite3.OperationalError as error:
+                if "locked" not in str(error) or time.monotonic() > deadline:
+                    raise
+                time.sleep(.02)
 
     @contextmanager
     def connection(self) -> Iterator[sqlite3.Connection]:

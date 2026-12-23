@@ -13,6 +13,9 @@ import zipfile
 
 from ..core.records import canonical_json
 
+# Characters that openpyxl lets through although no XML file may contain them.
+_NOT_XML = re.compile("[\ufffe\uffff\ud800-\udfff]")
+
 
 def artifact(path: Path, media_type: str) -> dict:
     with path.open("rb") as handle:
@@ -170,7 +173,7 @@ def write_excel(path, snapshot, manifest):
             for key, value in list(values.items()):
                 if isinstance(value, int) and (abs(value) > 2**53):
                     values[key] = str(value)
-                if isinstance(value, str) and (len(value) > 30000 or ILLEGAL_CHARACTERS_RE.search(value)):
+                if isinstance(value, str) and (len(value) > 30000 or ILLEGAL_CHARACTERS_RE.search(value) or _NOT_XML.search(value)):
                     encoded = json.dumps(value, ensure_ascii=True)
                     for index in range(0, len(encoded), 30000):
                         overflow.append([name, row["record_key"], row["content_hash"], key, index // 30000, encoded[index:index + 30000]])

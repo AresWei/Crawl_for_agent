@@ -7,9 +7,22 @@
 @media(max-width:650px){.rail{position:static;width:100%;height:auto;padding:20px;flex-direction:row;align-items:center;justify-content:space-between;border-right:0;border-bottom:1px solid var(--line)}.brand{font-size:8px}.mark{font-size:40px}nav{margin:0;display:flex}.nav{padding:7px;font-size:11px}.nav span,.rail-bottom{display:none}main{margin-left:0;padding:22px 20px 0}.eyebrow{font-size:8px;letter-spacing:1.5px}.build{font-size:9px}.intro{padding:40px 0 22px}h1{font-size:42px}.composer{padding:19px}.submit-row{align-items:flex-start;flex-direction:column}.submit-row button{width:100%;text-align:left;display:flex;justify-content:space-between}.form-options{font-size:10px}.job-row{gap:12px;grid-template-columns:1fr auto}.job-row time{display:none}.actions{justify-content:flex-end}footer{margin-top:40px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 .artifact-image{display:block;width:auto;max-width:100%;max-height:640px;object-fit:contain;margin-top:16px}
+.record-pages{display:flex;align-items:center;justify-content:center;gap:18px;margin:24px 0;font-size:12px;color:var(--muted)}.record-pages button{padding:8px 12px}.job-row button[aria-current="true"]{color:var(--accent)}
 select{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);padding:6px 9px;font-size:12px;max-width:190px}[hidden]{display:none!important}
 .metrics{font-size:12px;color:var(--muted)}.evidence-source{border-top:1px solid var(--line);padding-top:16px;margin-top:16px}
 .field-row{display:flex;flex-wrap:wrap;gap:16px;align-items:end;margin:16px 0}.field-row>label{font-size:12px;display:grid;gap:5px;color:var(--muted)}.field-row input:not([type=checkbox]){background:var(--soft);color:var(--ink);border:1px solid var(--line);padding:6px 9px;max-width:180px}.field-row input[type=number]{width:75px}.account-section{margin-top:30px;border-top:1px solid var(--line);padding:20px 0}.account-section summary{cursor:pointer;font-size:14px}.account-help{font-size:12px;color:var(--muted)}.account-row{display:flex;flex-wrap:wrap;gap:15px;align-items:center;border-top:1px solid var(--line);padding:10px 0;font-size:12px}.account-row button{padding:5px 10px;margin-left:auto}.evidence-source small{font-size:10px}
 .record{min-width:0}.record h3,.record small{overflow-wrap:anywhere}.record button{max-width:100%;overflow-wrap:anywhere}.job-row{grid-template-columns:minmax(0,1fr) auto auto}.section-title>*{min-width:0}@media(max-width:650px){.job-row{grid-template-columns:minmax(0,1fr) auto}.detail>.section-title{align-items:flex-start}}
 
 #web-options{margin:18px 0}#web-options>label{display:grid;gap:6px;margin:18px 0;font-size:12px;color:var(--muted)}#web-options>label>input{width:100%;min-width:0;padding:8px;border:1px solid var(--line);background:var(--white);color:var(--ink)}#web-options>details{margin:16px 0;font-size:12px}#web-options .field-row>label:has(input[type="checkbox"]){display:flex;align-items:center;gap:7px}#web-options input[type="checkbox"]{width:auto}
+.citation-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px;font-size:12px;color:var(--green)}
+.citation-actions button,.source-context .citation-back{min-height:44px;padding:8px 12px}
+.citation-actions a{min-width:0}
+.source-context .source-label{margin:0;color:var(--green);font-weight:650}
+.source-context blockquote{margin:8px 0 12px;font-size:clamp(14px,2.5vw,16px);line-height:1.65;white-space:pre-wrap}
+.source-context .source-verification{margin-top:10px;overflow-wrap:anywhere}
+.source-context .source-verification summary{min-height:44px;display:flex;align-items:center;cursor:pointer;gap:.45rem}
+.source-context .source-verification summary::before{content:'▸'}
+.source-context .source-verification[open] summary::before{content:'▾'}
+.source-context:not(:empty){margin:12px 0;padding:12px 14px;border-left:2px solid var(--green);background:var(--soft);font-size:12px;overflow-wrap:anywhere}
+.source-context pre{margin:8px 0;color:var(--ink)}.source-context mark{color:inherit;background:#ffdd9e}
+.source-context mark:focus{outline:2px solid var(--green);outline-offset:2px}

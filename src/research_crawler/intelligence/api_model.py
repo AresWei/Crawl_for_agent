@@ -7,7 +7,7 @@ import time
 import httpx
 
 from ..core.model_profiles import ModelProfileStore
-from .local_model import LocalModelUnavailable, ModelCompletion
+from .model_types import LocalModelUnavailable, ModelCompletion
 
 
 class ApiModelUnavailable(LocalModelUnavailable):
@@ -113,4 +113,6 @@ class ApiModelClient:
         except (httpx.HTTPError,TimeoutError,ValueError,KeyError,TypeError,IndexError,AttributeError):
             raise ApiModelUnavailable('Model API request failed or returned an invalid response') from None
         self.requests_completed+=1
-        return ModelCompletion(text.strip(),p['model'],usage,round((time.perf_counter()-started)*1000,3),finish)
+        served_model = data.get('model')
+        return ModelCompletion(text.strip(),p['model'],usage,round((time.perf_counter()-started)*1000,3),finish,
+                               served_model=served_model if isinstance(served_model,str) else None)

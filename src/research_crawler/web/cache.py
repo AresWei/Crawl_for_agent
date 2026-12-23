@@ -17,12 +17,13 @@ class PageCache:
     def __init__(self, ctx):
         self.ctx = ctx
         self.mode = CacheMode(ctx.params.get("cache_mode", "bypass"))
-        if any(ctx.params.get(key) for key in ('cdp_url','c4a_script','browser_profile','hooks','js_code','js_code_before_wait')):
+        if any(ctx.params.get(key) for key in ('cdp_url','c4a_script','browser_profile','hooks','js_code','js_code_before_wait','capture_original_response')):
             self.mode = CacheMode.BYPASS
         self.ttl = max(0, float(ctx.params.get("cache_ttl_seconds", 3600)))
         ignored = {"urls", "max_pages", "max_depth", "max_requests", "max_network_bytes", "max_seconds",
                    "cache_mode", "cache_ttl_seconds", "cache_validate", "strategy", "url_filters", "url_scorer", "concurrency"}
         options = {k: v for k, v in ctx.params.items() if k not in ignored}
+        options['capture_policy_version']='http-adequacy-v1'
         state = AccountStore(ctx.paths).state("web", ctx.params.get("account"))
         self.partition = hashlib.sha256(json.dumps([options, state], sort_keys=True, default=str).encode()).hexdigest()
         self.directory = ctx.paths.root / "cache" / "web-pages"
@@ -59,7 +60,8 @@ class PageCache:
         return [stat.st_size, stat.st_mtime_ns]
 
     def write(self, url, payload):
-        if not CacheContext(url, self.mode).should_write() or payload.get("artifacts"):
+        if (not CacheContext(url, self.mode).should_write() or payload.get("artifacts")
+            or not payload.get('capture_actions',{}).get('coverage',{}).get('complete',True)):
             return
         self.directory.mkdir(parents=True, exist_ok=True)
         entry = {"stored_at": time.time(), "source_job_id": self.ctx.job_id, "payload": payload,

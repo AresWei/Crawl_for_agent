@@ -1,7 +1,7 @@
 """Homepage protocols observed in Bilibili's public 2026-11-07 JS and responses.
 
 WBI/normalization reuse the attributed MediaCrawler-derived bilibili module.
-No private Pro source; protocol provenance: docs/audits/platform-homefeed-current.md.
+No private Pro source is used.
 """
 from dataclasses import replace
 from hashlib import sha256

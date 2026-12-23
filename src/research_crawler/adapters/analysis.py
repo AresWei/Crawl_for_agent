@@ -6,18 +6,19 @@ import json
 
 from ..core.records import Record
 from ..core.sessions import controlled
-from ..intelligence.local_model import LocalModelClient, LocalModelUnavailable
+from ..intelligence.model_types import LocalModelUnavailable
 from ..intelligence.grounded_answer import ANSWER_SCHEMA, validate_answer, generate_grounded_answer
 from ..core.jobs import BudgetExceeded, answer_backend_metadata, answer_unavailable_status
 from ..core.store import validate_answer_params
 import httpx
 from ..search import LocalSearch
 from ..intelligence.text_client import text_client
+from ..intelligence.answer_review import strip_fence
 
-CAPABILITIES = {"implemented": ["local_model_cited_answer", "local_query_rewrite", "codex_account_cited_answer", "api_profile_cited_answer"],
-                "providers": ["local-llama.cpp", "codex_chatgpt", "openai", "anthropic", "xai"], "default_backend": "codex",
+CAPABILITIES = {"implemented": ["codex_account_cited_answer", "api_profile_cited_answer"],
+                "providers": ["codex_chatgpt", "openai", "anthropic", "xai"], "default_backend": "codex",
                 "legacy_missing_backend": "local",
-                "answer_backend": {"local": "experimental local model", "codex": "existing ChatGPT login; network and account quota required",
+                "answer_backend": {"local": "removed; legacy jobs end as backend unavailable", "codex": "existing ChatGPT login; network and account quota required",
                                    "api": "explicit configured API profile; provider billing applies"},
                 "paid_fallback": False, "api_requires_explicit_profile": True}
 
@@ -73,7 +74,7 @@ async def answer_model(context, *, model_factory=None):
                     'schema':{'type':'object','properties':{'queries':{'type':'array','maxItems':3,'items':{'type':'string'}}},
                               'required':['queries'],'additionalProperties':False}}}))
             model_used = True
-            parsed = json.loads(planned.text)
+            parsed = json.loads(strip_fence(planned.text))
             alternatives = parsed.get("queries", [])
             if not isinstance(alternatives, list):
                 raise ValueError("Invalid local search query plan")

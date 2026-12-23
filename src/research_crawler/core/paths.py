@@ -29,6 +29,10 @@ class AppPaths:
     def initialize(self) -> None:
         for folder in ("state", "state/profiles", "runs", "cache", "temp", "models"):
             (self.root / folder).mkdir(parents=True, exist_ok=True)
+        if os.name != "nt":
+            # Tokens, sessions and collected material belong to this account only.
+            for folder in ("state", "runs", "cache", "temp"):
+                (self.root / folder).chmod(0o700)
 
     @property
     def database(self) -> Path:
@@ -48,7 +52,7 @@ class AppPaths:
             "PIP_CACHE_DIR": "cache/pip", "UV_CACHE_DIR": "cache/uv",
             "PLAYWRIGHT_BROWSERS_PATH": "runtime/browsers",
             "CRAWL4_AI_BASE_DIRECTORY": "cache/web", "HF_HOME": "cache/huggingface",
-            "TORCH_HOME": "cache/torch", "OLLAMA_MODELS": "models/ollama",
+            "TORCH_HOME": "cache/torch",
         }.items():
             env[key] = str(self.root / relative)
         return env

@@ -33,7 +33,6 @@
   "adaptation": "Source-derived rate jitter/backoff/success recovery, memory hysteresis admission, semaphore permits and first-match glob configuration; unified core owns lifecycle and atomic frontier. Added bounded idempotent HTTP retry, Retry-After persistence, validated data-only dispatch overrides and bounded control-aware waits. Original streaming, fairness queue and typed config compatibility are not claimed.",
   "streaming": {
     "target": "streaming.py",
-    "sha256": "29f044b9e4b85163a6f4ccc0d970e003f93464261fe64004d101175fba4df9f9",
     "source_method": "MemoryAdaptiveDispatcher.run_urls_stream",
     "changes": "Continuous completion publication and capacity refill, same-host exclusion, BFS depth barrier and durable round-robin admission. Caller owns every admitted task and cancellation/commit. Original standalone result-container API remains open."
   }

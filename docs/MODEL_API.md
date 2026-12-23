@@ -4,7 +4,7 @@
 
 Users can connect an **OpenAI-compatible Chat Completions API**, **Anthropic Messages API** or **xAI (Grok)** to the application's research and saved-material answer tasks. The default remains the existing Codex account. API access is a separate user choice with the selected provider's own billing.
 
-用户可以为程序的搜索研究和已存资料回答接入 **OpenAI 兼容 Chat Completions API** 或 **Anthropic Messages API**。默认仍使用已有 Codex 账号；API 是用户单独选择的方式，按所选服务的规则计费。
+用户可以为程序的搜索研究和已存资料回答接入 **OpenAI 兼容 Chat Completions API**、**Anthropic Messages API** 或 **xAI（Grok）**。默认仍使用已有 Codex 账号；API 是用户单独选择的方式，按所选服务的规则计费。
 
 ## Configure once / 配置一次
 
@@ -42,9 +42,9 @@ Use a named profile in task parameters; never put an API key in a job file or ch
 }
 ```
 
-Submit with `research.answer`. For `answer.model`, provide `query`, `question`, `answer_backend`, `api_profile`, and the desired retrieval limits instead. These two answer routes support the API backend; comment classification and optional local media workers keep their existing settings.
+Submit with `research.answer`. For `answer.model`, provide `query`, `question`, `answer_backend`, `api_profile`, and the desired retrieval limits instead. These two answer routes support the API backend; comment classification and media processing do not.
 
-以上参数用于 `research.answer`。`answer.model` 使用 `query`、`question`、`answer_backend`、`api_profile` 与所需检索上限即可。这两个回答入口支持 API；评论分类和可选本地媒体处理继续使用原有配置。
+以上参数用于 `research.answer`。`answer.model` 使用 `query`、`question`、`answer_backend`、`api_profile` 与所需检索上限即可。这两个回答入口支持 API；评论分类和媒体处理不支持。
 
 With the default `evidence_selection:"context"`, API research uses at most 64,000 source characters, leaving room for instructions and review. This is a source-text budget, not a provider token limit. Model context limits still vary by provider. Truncation, invalid JSON, and failed quotation checks remain incomplete outcomes with saved evidence. No backend switch or provider retry occurs automatically.
 

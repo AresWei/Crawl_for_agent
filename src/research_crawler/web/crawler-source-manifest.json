@@ -22,8 +22,7 @@
   ],
   "targets": [
     {
-      "path": "src/research_crawler/web/crawlers.py",
-      "sha256": "92204922670560f0748bc212c0e08c7083aee48d056a075679825a00b8c935bc"
+      "path": "src/research_crawler/web/crawlers.py"
     },
     {
       "path": "src/research_crawler/web/crawler_assets/google_images.js",

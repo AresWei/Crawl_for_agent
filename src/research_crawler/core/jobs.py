@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import time
 from contextlib import AsyncExitStack
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
+from .crawl_safety import CrawlAccessPaused
+from .errors import describe, ignored_parameters
 from .paths import AppPaths
 from .records import Record
-from .store import Store
+from .store import ResultsChanged, Store
 
 
 class NeedsLogin(Exception):
@@ -52,6 +55,22 @@ def answer_unavailable_status(params):
         params.get('answer_backend'), 'local_model_unavailable')
 
 
+def removed_backend_summary(kind, params, previous):
+    """Stop legacy model jobs before retrieval or cached completion can run."""
+    model_job = kind in {'answer.model', 'research.answer'} or (
+        kind == 'comments.analyze' and params.get('mode', 'local_model') != 'rules')
+    if not model_job or params.get('answer_backend', 'local') != 'local':
+        return None
+    summary = copy.deepcopy(previous)
+    summary.update(status='partial', reason='backend_unavailable',
+        answer_status='backend_unavailable', answer_backend='local', backend_removed=True,
+        insufficient=True, retained_previous_result=bool(previous),
+        model_used_this_run=False, account_quota_used=False, api_selected=False,
+        api_key_used=False, api_requests_attempted=0, api_requests_completed=0,
+        message='本地模型已移除；已保留历史资料，本次未执行搜索或模型调用。请新建任务并明确选择可用后端。')
+    return summary
+
+
 @dataclass
 class JobContext:
     job_id: str
@@ -61,6 +80,7 @@ class JobContext:
     resources: AsyncExitStack
     answer_progress: dict | None = None
     answer_model_client: Any = None
+    kind: str = ""
 
     def answer_budget_summary(self, reason: str) -> dict | None:
         """Snapshot already-settled answer progress without certifying completion."""
@@ -74,15 +94,45 @@ class JobContext:
         saved.update(answer_backend_metadata(self.params, saved, self.answer_model_client))
         return saved
 
-    async def check_control(self) -> None:
-        action = (await asyncio.to_thread(self.store.job, self.job_id))["requested_action"]
-        if action:
-            raise JobControl(action)
+    def _check_control_latches(self) -> None:
+        access_pause = getattr(self, "_crawl_pause", None)
+        if access_pause is not None:
+            raise access_pause
+        identity_denial = getattr(self, "_collection_identity_denial", None)
+        if identity_denial is not None:
+            raise identity_denial
         budget = getattr(self, "_network_budget", None)
         if budget is not None and budget.reason:
             raise BudgetExceeded(budget.reason)
 
+    async def check_control(self, *, poll: bool = False) -> None:
+        # Fast body chunks must observe in-memory stops immediately without
+        # opening SQLite for every chunk. Request/commit boundaries retain an
+        # unconditional persisted-control read, and quiet waits force a read.
+        self._check_control_latches()
+        if poll and time.monotonic() - getattr(self, "_control_polled_at", float("-inf")) < .2:
+            return
+        if not hasattr(self, "_control_poll_lock"):
+            self._control_poll_lock = asyncio.Lock()
+        async with self._control_poll_lock:
+            self._check_control_latches()
+            now = time.monotonic()
+            if poll and now - getattr(self, "_control_polled_at", float("-inf")) < .2:
+                return
+            reader = getattr(self, "_research_reader", None)
+            if reader is not None:
+                action = await reader.read(self)
+            else:
+                action = await asyncio.to_thread(self.store.requested_action, self.job_id)
+            if action:
+                raise JobControl(action)
+            self._control_polled_at = now
+            self._check_control_latches()
+
     async def checkpoint(self, stream: str) -> dict | None:
+        reader = getattr(self, "_research_reader", None)
+        if reader is not None:
+            reader.activate(self)
         await self.check_control()
         return await asyncio.to_thread(self.store.checkpoint, self.job_id, stream)
 
@@ -116,6 +166,8 @@ class JobRunner:
         self.handlers[kind] = handler
 
     async def run(self, job_id: str) -> dict:
+        from .collection_identity import CollectionIdentityDenied
+
         job = await asyncio.to_thread(self.store.job, job_id)
         handler = self.handlers.get(job["kind"])
         if handler is None:
@@ -139,7 +191,11 @@ class JobRunner:
         try:
             self.paths.run(job_id).mkdir(parents=True, exist_ok=True)
             async with AsyncExitStack() as stack:
-                context = JobContext(job_id, job["params"], self.store, self.paths, stack)
+                context = JobContext(job_id, job["params"], self.store, self.paths, stack, kind=job["kind"])
+                if job["kind"] == "research.answer" and type(self.store) is Store:
+                    from .research_control import ResearchControlReader
+                    context._research_reader = ResearchControlReader(context)
+                    stack.push_async_callback(context._research_reader.close)
                 await context.check_control()
                 # Bound the entire handler, including a quiet response body or
                 # browser/signing wait. Resource cleanup runs outside the limit.
@@ -147,7 +203,12 @@ class JobRunner:
                 deadline = asyncio.timeout(maximum_seconds)
                 try:
                     async with deadline:
-                        summary = await handler(context)
+                        summary = removed_backend_summary(job['kind'], job['params'], job['summary'])
+                        if summary is None:
+                            summary = await handler(context)
+                            ignored = await asyncio.to_thread(ignored_parameters, job["params"], job["kind"])
+                            if ignored:
+                                summary = {**summary, "ignored_parameters": ignored}
                 except TimeoutError:
                     if deadline.expired():
                         raise BudgetExceeded("time_budget") from None
@@ -164,11 +225,26 @@ class JobRunner:
         except NeedsLogin as error:
             return await asyncio.to_thread(self.store.transition, job_id, "auth_required", expected="running",
                 error={"code": "auth_required", "platform": error.platform, "account": error.account})
+        except CrawlAccessPaused as error:
+            if error.summary is None and job["kind"] == "web.collect":
+                error.summary = await asyncio.to_thread(self._collection_progress, job_id)
+            partial = dict(error.summary or {})
+            partial.pop("status", None)
+            partial.update(reason=error.detail["reason"], coverage_complete=False, access_pause=error.detail)
+            return await asyncio.to_thread(self.store.transition, job_id, "partial", expected="running", summary=partial)
+        except CollectionIdentityDenied as error:
+            summary = {"reason": error.reason, "coverage_complete": False}
+            return await asyncio.to_thread(self.store.transition, job_id, "partial", expected="running", summary=summary)
+        except ResultsChanged:
+            return await asyncio.to_thread(self.store.transition, job_id, "partial", expected="running",
+                summary={"reason": "source_results_changed", "coverage_complete": False})
         except BudgetExceeded as error:
             if error.summary is None:
                 # asyncio.timeout has cancelled and awaited the handler before
                 # reaching here; its answer-progress finally has already run.
                 error.summary = context.answer_budget_summary(error.reason)
+            if error.summary is None and job["kind"] == "web.collect":
+                error.summary = await asyncio.to_thread(self._collection_progress, job_id)
             partial = dict(error.summary or {})
             partial.pop("status", None)
             partial.update(reason=error.reason, coverage_complete=False)
@@ -179,6 +255,18 @@ class JobRunner:
             await asyncio.shield(asyncio.to_thread(self.store.transition, job_id, "interrupted", expected="running"))
             raise
         except Exception as error:
-            # Exception messages may contain upstream credentials or query strings: keep a safe class marker.
+            # Exception messages may contain upstream credentials or query strings. describe()
+            # keeps the class, plus the text only when it is a fixed literal of this package.
+            detail = describe(error)
+            code = "invalid_parameters" if isinstance(error, ValueError) and "message" in detail else "handler_failed"
             return await asyncio.to_thread(self.store.transition, job_id, "failed", expected="running",
-                error={"code": "handler_failed", "type": type(error).__name__})
+                error={"code": code, **detail})
+
+    def _collection_progress(self, job_id: str) -> dict | None:
+        """What a web task had saved when the outer deadline stopped it."""
+        saved = self.store.checkpoint(job_id, "web")
+        if saved is None or not isinstance(saved["cursor"], dict):
+            return None
+        cursor = saved["cursor"]
+        return {"pages": len(cursor.get("visited", [])), "pending": len(cursor.get("pending", [])),
+                "failed": len(cursor.get("failed", [])), "errors": saved["metadata"].get("errors", [])}

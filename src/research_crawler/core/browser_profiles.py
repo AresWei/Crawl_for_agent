@@ -58,8 +58,6 @@ class BrowserProfileStore:
 
     def __init__(self, paths):
         self.root = paths.root.absolute()
-        if os.name == "nt" and self.root.drive.lower() != "f:":
-            raise ValueError("Browser profiles must remain in the configured F-drive application home")
         self.base = self.root / "state" / "browser-profiles"
         self.locks = self.root / "state" / "browser-profile-locks"
         for folder in (self.base, self.locks):

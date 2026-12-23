@@ -91,7 +91,7 @@ class BrowserModes:
                 'Service workers blocked while a mode is active',
                 'No measured performance improvement is implied',
                 'avoid_ads retains source URL globs, not a comprehensive or semantic domain blocklist',
-                'memory_saving_mode limits V8 old-space to 512 MB; large scripts may fail',
+                'memory_saving_mode limits V8 old-space to 512 MB; large scripts may fail, and files may be requested twice',
             ]}
 
 

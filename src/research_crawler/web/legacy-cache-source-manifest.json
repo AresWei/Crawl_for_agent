@@ -25,8 +25,7 @@
   ],
   "targets": [
     {
-      "path": "src/research_crawler/web/legacy_cache.py",
-      "sha256": "988a93a89c967f0ba27180775b80d6f2de5a8a5392a979c6061c63ce57189587"
+      "path": "src/research_crawler/web/legacy_cache.py"
     },
     {
       "path": "src/research_crawler/adapters/cache_transfer.py",

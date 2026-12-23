@@ -51,12 +51,12 @@ def _handles(value, field):
     if value is None:
         return []
     if not isinstance(value, list) or len(value) > 20:
-        raise ValueError(f"{field} must be a list of at most 20 X handles")
+        raise ValueError("allowed_handles and excluded_handles take a list of at most 20 X handles")
     cleaned = []
     for item in value:
         handle = item.lstrip("@") if isinstance(item, str) else ""
         if not HANDLE.fullmatch(handle):
-            raise ValueError(f"{field} contains an invalid X handle")
+            raise ValueError("invalid X handle: it has 1 to 15 letters, digits or underscores")
         cleaned.append(handle)
     return list(dict.fromkeys(cleaned))
 
@@ -69,7 +69,7 @@ def _day(value, field):
             return date.fromisoformat(value).isoformat()
         except ValueError:
             pass
-    raise ValueError(f"{field} must be YYYY-MM-DD")
+    raise ValueError("from_date and to_date must be written as YYYY-MM-DD")
 
 
 def parameters(params: dict) -> dict:

@@ -13,7 +13,7 @@ Project documentation: [Usage](../../docs/USAGE.md) · [Capabilities](../../docs
 
 1. Use the clone root explicitly supplied for this task; otherwise use the configured `RESEARCH_CRAWLER_HOME`. If neither is available, ask for the clone location. Do not guess a personal path or scan drives, account stores, or browser profiles.
 2. Confirm the selected root contains this project's entrypoint and source. Read its local instructions and usage documentation. A clone alone does not include the user's runtime, models, saved sessions, or collected data.
-3. Use the configured project runtime and shared entrypoint. Run `status` to inspect actual registered handlers and backend availability. If prerequisites are missing, report that fact and follow the user's setup authorization; do not silently install models, change system configuration, or start a second crawler product.
+3. If the host already lists the `crawl-for-agent` MCP tools, use those and call `status` first. Otherwise use the configured project runtime and its command line, and run `status` to inspect registered handlers and backend availability. If prerequisites are missing, report that fact and follow the user's setup authorization; do not silently install anything, change system configuration, or start a second crawler product.
 
 Windows PowerShell, after the user has configured the environment variable:
 
@@ -22,7 +22,7 @@ $crawlerHome = (Resolve-Path -LiteralPath $env:RESEARCH_CRAWLER_HOME).Path
 & (Join-Path $crawlerHome 'scripts/research.ps1') status
 ```
 
-If the user supplies the root directly, set the task-local `$crawlerHome` to that verified directory instead. Windows is the validated primary path; do not claim Linux execution from source compatibility alone. `doctor` is a read-only diagnostic, not authorization to repair the environment.
+If the user supplies the root directly, set the task-local `$crawlerHome` to that verified directory instead. With a plain pip install (Windows or Linux) the same commands are available as `research-crawler …` in the project's environment. Daily use is on Windows; on Linux only the automated tests have been run. `doctor` is a read-only diagnostic, not authorization to repair the environment.
 
 ## Choose the shortest useful route
 
@@ -60,6 +60,8 @@ Replace the capability name and parameters together. Confirm the handler exists 
 | Selected-platform posts and comments | `platform.collect` |
 | Supported homepage or trending listings | `platform.discover` |
 
+A parameter name the program does not know is not used; it is returned as `ignored_parameters`. The full table is in [Usage](../../docs/USAGE.md#task-parameters--任务参数).
+
 Public search:
 
 ```json
@@ -96,9 +98,9 @@ Use that last object with **`platform.discover`**, not `platform.collect`. Homep
 
 ## Model configuration
 
-Answers in the user's agent conversation use that tool's configured model, credentials and allowance. The application's `research.answer` and `answer.model` accept `answer_backend:"codex"`, `"api"` or `"local"`. New tasks default to Codex CLI with ChatGPT-account login; `api` requires an explicitly selected private profile, and local inference requires model assets. Codex has live Windows samples; API execution has simulated checks, and Claude Code integration remains unvalidated. Anthropic API support does not provide a Claude subscription backend. Follow [Agent integration](../../docs/AGENT_INTEGRATION.md) for configuration and evidence scope.
+Answers in the user's agent conversation use that tool's configured model, credentials and allowance. The application's `research.answer` and `answer.model` accept `answer_backend:"codex"` or `"api"`. New tasks default to Codex CLI with ChatGPT-account login; `api` requires an explicitly selected private profile. Codex has live Windows samples; API execution has simulated checks only, and the MCP server has not yet been run inside Claude Code. Anthropic API support does not provide a Claude subscription backend. Follow [Agent integration](../../docs/AGENT_INTEGRATION.md) for configuration and evidence scope.
 
-Check backend availability before an application answer task. Login, quota or network failures retain sources and an incomplete outcome; do not switch to a paid API or install/activate a local model without the user's instruction.
+Check backend availability before an application answer task. Login, quota or network failures retain sources and an incomplete outcome; do not switch to a paid API without the user's instruction.
 
 ## Partial results, review, and resume
 
@@ -135,7 +137,7 @@ Use only the platform/account explicitly selected by the user. Normal login and 
 
 Do not inspect or copy credentials from another browser, unrelated profile, password store, or account. Never put session cookies, authorization headers, pairing codes, passwords, or proxy credentials into logs, model prompts, exports, screenshots for publication, or Git. Use the project's protected selected-account store and shared session lifecycle. Keep borrowed browsers alive; close only resources the task owns.
 
-Respect access denial and user-required verification. Do not switch accounts or proxies to bypass a block. An account/proxy pool is an explicit user configuration, not permission to create accounts, buy proxies, or rotate identities after an authentication failure. Local signing does not guarantee platform acceptance or confer access rights.
+`web.collect` does not read `robots.txt`; make sure the user may collect the site. Respect access denial and user-required verification. Do not switch accounts or proxies to bypass a block. An account/proxy pool is an explicit user configuration, not permission to create accounts, buy proxies, or rotate identities after an authentication failure. Local signing does not guarantee platform acceptance or confer access rights.
 
 Preserve component attribution and the use/redistribution terms in [License](../../LICENSE.md) and the component notices.
 

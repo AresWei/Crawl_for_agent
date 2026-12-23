@@ -5,49 +5,49 @@
       "source": "crawl4ai/html2text/__init__.py",
       "source_sha256": "90d72a5271143776996d4d72856aaabd74c8892856d8963e8670a9e8ec5a9680",
       "target": "html2text/__init__.py",
-      "target_sha256": "be356e763679d47410712bcb7a212b34629d66ce7c9afd870185f30af73a719a",
+      "target_sha256": "751c54a2b8922aa72c56cb7c5bafa1c28d770fa22034781ae0fd747300e09b1a",
       "changes": "Verbatim source with attribution header"
     },
     {
       "source": "crawl4ai/html2text/__main__.py",
       "source_sha256": "6d8b7d7846a845059d7a3107143f11131f63c5511d669b44085b15ec5e3d2279",
       "target": "html2text/__main__.py",
-      "target_sha256": "45deed4fc83a39548bc93cff0a12af15af1bd3bb6af74de401ddd7ca9d7b5d76",
+      "target_sha256": "adff4646157afea0a69d3aa4db00cf665b04632f4993374a102354a08095dc35",
       "changes": "Verbatim source with attribution header"
     },
     {
       "source": "crawl4ai/html2text/_typing.py",
       "source_sha256": "2df3f2fb13ea0ebf47ad3d67de4f58f22e6ef06afde025e8deff3ecbdfa30ded",
       "target": "html2text/_typing.py",
-      "target_sha256": "303c14031abe9486fb70a6f2213c212bd52d1f7642829e9ec469b2649944cf2c",
+      "target_sha256": "3187e2830bef48bd8c764005166a11557a37357a10630faf4e3103c4026ff5a7",
       "changes": "Verbatim source with attribution header"
     },
     {
       "source": "crawl4ai/html2text/cli.py",
       "source_sha256": "657f2a3173f64f073c8333f6c5b27f585992ba4e2c2f0285b0511a897d131490",
       "target": "html2text/cli.py",
-      "target_sha256": "31176cc8f510492f51e7e5fce70a7c0c5800e6a06d1f6531b1fe8edde3fd8658",
+      "target_sha256": "8d0f5ae2a010de760ab1eb8d58959126fdc39641c8de7779f473c6a9866c9218",
       "changes": "Verbatim source with attribution header"
     },
     {
       "source": "crawl4ai/html2text/config.py",
       "source_sha256": "9b2895fd6df78d7d226c06c0e1f6ab27dcab6561aac02ef56d83a5f04dd0d33b",
       "target": "html2text/config.py",
-      "target_sha256": "136c4770089aebbfc5cb45d21333a5a8a583137f94f65836cf518ead8dc2175b",
+      "target_sha256": "44f40b61efd1a3f6b34db18e7b51d0a5c63067d4de62354ee18ee5dc2e39b70a",
       "changes": "Verbatim source with attribution header"
     },
     {
       "source": "crawl4ai/html2text/elements.py",
       "source_sha256": "a77a27310fb881c008f14dfa1c01f9bef5fef6ce90310023ad5dae5eb8e3cdd8",
       "target": "html2text/elements.py",
-      "target_sha256": "d948811f1ff124bbbe9ddb8e01f9d179818bef5afa2cad721e0f1e60b1fa17bc",
+      "target_sha256": "51647edae8d6a2b5101badc1d8076b60d705803e83489629e4d7e1196981b9cc",
       "changes": "Verbatim source with attribution header"
     },
     {
       "source": "crawl4ai/html2text/utils.py",
       "source_sha256": "5e973ca8de27b22fab430be245ed0bc7c5220afd48c33dea3473df22a928b817",
       "target": "html2text/utils.py",
-      "target_sha256": "96cafa5234764e551a04e626c9ca747f02ef731b7722908ca67f58c38a027a76",
+      "target_sha256": "f5b4bd101925065e4247f12acef3f7195d20f8e97f058d4cee64462d0072d8af",
       "changes": "Verbatim source with attribution header"
     },
     {
@@ -166,7 +166,7 @@
       "source": "crawl4ai/processors/pdf/processor.py",
       "source_sha256": "f50e0a3d3537b04cf8eb82dddf67f2629f046e74c1841118bfa8fb358a36be08",
       "target": "processors/pdf/processor.py",
-      "target_sha256": "eed5aac371d84c8ec64564dc40c193578ba9ed1a561cb59fce7ae14840fd0f42",
+      "target_sha256": "393a6267ed0dfae91f0cbbe4e5fd78ed414e78309054f12ed00a47a6349f9cf9",
       "changes": "Verbatim source with attribution header"
     },
     {

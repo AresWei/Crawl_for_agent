@@ -7,7 +7,7 @@ from research_crawler.core.jobs import JobRunner
 from research_crawler.core.paths import AppPaths
 from research_crawler.core.records import Record
 from research_crawler.core.store import Store
-from research_crawler.intelligence.local_model import ModelCompletion
+from research_crawler.intelligence.model_types import ModelCompletion
 from research_crawler.search import LocalSearch
 
 
@@ -79,7 +79,7 @@ async def test_query_rewrite_without_evidence_reports_actual_model_use(tmp_path)
 @pytest.mark.asyncio
 async def test_unavailable_account_preserves_retrieved_original(tmp_path, monkeypatch):
     from research_crawler.adapters import analysis
-    from research_crawler.intelligence.local_model import LocalModelUnavailable
+    from research_crawler.intelligence.model_types import LocalModelUnavailable
     store, _, original = runtime(tmp_path, [])
     class Unavailable:
         async def __aenter__(self): raise LocalModelUnavailable('Login unavailable')

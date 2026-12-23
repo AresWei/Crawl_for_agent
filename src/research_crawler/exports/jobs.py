@@ -28,7 +28,7 @@ async def settled_work(function, *args):
             raise
 
 
-def freeze(store, source_id, path, max_records, max_bytes):
+def freeze(store, source_id, path, max_records, max_bytes, source_revision=None):
     metadata = {}
     def write(temp):
         # One read transaction freezes source status and observation versions.
@@ -38,6 +38,8 @@ def freeze(store, source_id, path, max_records, max_bytes):
             source = db.execute("SELECT kind,status,summary_json FROM jobs WHERE id=?", (source_id,)).fetchone()
             if source is None or source["status"] in {"pending", "running"}:
                 raise ValueError("Select an existing settled source job")
+            if source_revision is not None:
+                store.require_records_revision(db, source_id, source_revision)
             available = db.execute("SELECT COUNT(*) FROM observations WHERE job_id=?", (source_id,)).fetchone()[0]
             cursor = db.execute("""SELECT o.*,r.source,r.kind,r.native_id,v.payload_json,
                 v.source_date,v.source_date_field FROM observations o
@@ -108,7 +110,8 @@ async def export_records(context):
             # A changed/missing frozen input must not silently select newer source data.
             raise ValueError("Frozen export input is missing or changed; create a new export job")
     else:
-        manifest = await settled_work(freeze, context.store, source_id, snapshot, maximum, byte_budget)
+        manifest = await settled_work(freeze, context.store, source_id, snapshot, maximum, byte_budget,
+            params.get("source_records_revision"))
         files = [await settled_work(artifact, snapshot, "application/x-ndjson")]
         checkpoint = await context.commit_page("export.records", [], next_cursor="snapshot", exhausted=False,
             metadata={"manifest": manifest, "files": files})

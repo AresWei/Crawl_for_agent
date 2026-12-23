@@ -30,7 +30,7 @@ Post text comes from X's public oEmbed endpoint (`publish.x.com/oembed`). No X l
    pip install -e ".[mcp]"
    ```
    This adds the `research-crawler-mcp` command, which finds the clone on its own. Set `RESEARCH_CRAWLER_HOME` only to point it at a different clone.
-3. **Start the local service** with `scripts/start-research.ps1`. The MCP server is a thin client of this service.
+3. **Start the local service** with `research-crawler serve`, or `scripts/start-research.ps1` on Windows. The MCP server is a thin client of this service.
 4. **If your network cannot reach `api.x.ai` or `x.com` directly**, save a proxy in the service and pass its name as `proxy_id`. The same proxy is used for the Grok call and for reading posts.
 
 ## Run an X search
@@ -42,8 +42,8 @@ Through the CLI, with a parameters file:
  "from_date": "2026-11-01", "to_date": "2026-12-01", "excluded_handles": ["spam_account"]}
 ```
 
-```powershell
-.\scripts\research.ps1 run 'x.search' --params-file $paramsFile
+```bash
+research-crawler run x.search --params-file request.json
 ```
 
 | Parameter | Meaning |
@@ -88,22 +88,21 @@ grok plugin install crawl-for-agent --trust
 
 Or point Grok Build at a local clone: `grok --plugin-dir ./integrations/grok-build`. Grok Build also reads the Claude Code layout, so `.claude-plugin/marketplace.json` makes the same plugin installable in Claude Code (`/plugin marketplace add AresWei/Crawl_for_agent`).
 
-**Use the MCP server in another host** (Codex, Cursor and others):
+**The command must be findable.** The plugin starts `research-crawler-mcp` by name, and that command lives inside the project's virtual environment. Start Grok Build from a terminal where the environment is active, or add its `Scripts` (Windows) or `bin` folder to `PATH`.
 
-```json
-{"mcpServers": {"crawl-for-agent": {"command": "research-crawler-mcp",
-  "env": {"RESEARCH_CRAWLER_HOME": "C:\\path\\to\\Crawl_for_agent"}}}}
-```
+**Other hosts** (Claude Code without the plugin, Codex, Cursor): see [MCP setup](AGENT_INTEGRATION.md#mcp-setup--mcp-配置).
 
 | MCP tool | Job |
 |---|---|
 | `status` | Lists available capabilities |
 | `x_search` | `x.search` |
+| `list_jobs` | Recent jobs |
 | `web_search`, `collect_pages` | `web.search`, `web.collect` |
 | `platform_search` | `platform.collect` in search mode, with a saved account |
 | `search_saved` | `search.local` |
 | `research_answer` | `research.answer` |
-| `job_status` | Status and record excerpts of an earlier job |
+| `read_record` | Full saved text behind a `record:` reference |
+| `job_status`, `resume_job`, `cancel_job` | Follow, continue or stop an earlier job |
 
 Tools return the job summary and short excerpts with `record:` references. Full text stays in the local library.
 
@@ -140,8 +139,22 @@ Grok 能搜索 X 的帖子、用户和讨论串，这是普通网页搜索做不
 
 1. **保存 xAI 配置**：在工作台打开 **模型 API 配置**，提供方选 **xAI Grok**，会自动填好服务地址和默认模型，再填入 [console.x.ai](https://console.x.ai) 的密钥。密钥只存在本机私密配置里，不会出现在任务、日志或 MCP 返回结果中。
 2. **安装 MCP 服务**：在项目的 Python 环境里运行 `pip install -e ".[mcp]"`，会得到 `research-crawler-mcp` 命令，它会自动找到项目目录。只有要指向别的目录时才需要设置 `RESEARCH_CRAWLER_HOME`。
-3. **启动本机服务**：运行 `scripts/start-research.ps1`。MCP 服务只是它的轻量客户端。
+3. **启动本机服务**：运行 `research-crawler serve`，或 Windows 上的 `scripts/start-research.ps1`。MCP 服务只是它的轻量客户端。
 4. **网络无法直连 `api.x.ai` 或 `x.com` 时**：在服务里保存代理，并通过 `proxy_id` 传入名称。Grok 调用和帖子读取会使用同一个代理。
+
+### 参数
+
+把参数写进文件，再运行 `research-crawler run x.search --params-file request.json`：
+
+| 参数 | 含义 |
+|---|---|
+| `query` | 1–300 个字符 |
+| `xai_profile` | 已保存的 xAI 配置的名称 |
+| `limit` | 读取 1–20 条帖子，默认 8 |
+| `allowed_handles` / `excluded_handles` | 最多 20 个账号名，两者只能用一个 |
+| `from_date` / `to_date` | `YYYY-MM-DD`，不含 `to_date` 当天 |
+| `fetch_posts` | 默认 `true`；`false` 只保留概览和链接 |
+| `proxy_id` | 可选，已保存的代理名称 |
 
 ### 费用与续跑
 
@@ -153,6 +166,8 @@ Grok 能搜索 X 的帖子、用户和讨论串，这是普通网页搜索做不
 grok plugin marketplace add https://github.com/AresWei/Crawl_for_agent
 grok plugin install crawl-for-agent --trust
 ```
+
+插件按名字调用 `research-crawler-mcp`，这个命令装在项目的虚拟环境里：请在已激活该环境的终端里启动 Grok Build，或把环境的 `Scripts`（Windows）/ `bin` 目录加入 `PATH`。
 
 也可以用本地目录：`grok --plugin-dir ./integrations/grok-build`。Grok Build 兼容 Claude Code 的插件格式，所以同一个插件也能在 Claude Code 里安装。
 

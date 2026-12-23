@@ -8,6 +8,7 @@ import pytest
 from research_crawler import mcp_server as ms
 
 TOKEN = "t" * 40
+JOB = "a" * 32
 
 
 def home(tmp_path):
@@ -23,9 +24,9 @@ def fake_service(tmp_path, statuses):
         calls.append((request.method, request.url.path, request.headers.get("x-research-token"),
                       json.loads(request.content) if request.content else None))
         if request.method == "POST":
-            return httpx.Response(202, json={"id": "job1"})
+            return httpx.Response(202, json={"id": JOB})
         status = statuses.pop(0) if len(statuses) > 1 else statuses[0]
-        return httpx.Response(200, json={"job": {"id": "job1", "kind": "x.search", "status": status,
+        return httpx.Response(200, json={"job": {"id": JOB, "kind": "x.search", "status": status,
             "summary": {"returned": 1}, "error": None}, "counts": {"records": 2}, "records": [
             {"source": "grok", "kind": "x_search_overview", "payload": {"source_usable": False, "overview": "o"}},
             {"source": "x", "kind": "post", "record_key": "k", "content_hash": "h",
@@ -47,7 +48,7 @@ async def test_run_submits_polls_and_returns_evidence_excerpts_only(tmp_path):
 
 async def test_wait_returns_running_job_with_a_follow_up_note(tmp_path):
     service, _ = fake_service(tmp_path, ["running"])
-    result = await service.wait("job1", wait_seconds=0, poll=0)
+    result = await service.wait(JOB, wait_seconds=0, poll=0)
     assert result["status"] == "running" and "job_status" in result["note"]
 
 

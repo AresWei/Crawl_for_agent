@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: ${{ matrix.os }} · part ${{ matrix.part }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        part: [0, 1, 2]
+    env:
+      RESEARCH_REQUIRE_BROWSERS: "1"
+      PYTHONUTF8: "1"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "22"
+      - name: Install with the recorded versions
+        run: python -m pip install -e ".[test,mcp,databases,browser]" -c constraints.txt
+      - name: Install browsers
+        run: |
+          python -m playwright install --with-deps chromium firefox webkit
+          python -m patchright install chromium
+      - name: Install ffmpeg
+        if: runner.os == 'Linux'
+        run: sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Test
+        env:
+          RESEARCH_TEST_PART: ${{ matrix.part }}/3
+        run: python -m pytest -v -ra --tb=short --durations=10 -o faulthandler_timeout=180 -o faulthandler_exit_on_timeout=true
+
+  package:
+    name: Fresh install and service start
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      # No constraints here: this shows whether the newest dependencies still work.
+      - name: Build and install the wheel
+        run: |
+          python -m pip install build
+          python -m build --wheel
+          python -m pip install "$(ls dist/*.whl)[mcp]"
+      - name: Start the installed service outside the checkout
+        run: |
+          home=$(mktemp -d); cd "$home"
+          research-crawler --home "$home" status > status.json
+          research-crawler --home "$home" serve --port 8977 &
+          for _ in $(seq 40); do curl -fs http://127.0.0.1:8977/ -o page.html && break; sleep .5; done
+          grep -q research-token page.html
+          curl -fs -H "X-Research-Token: $(cat state/api-token)" http://127.0.0.1:8977/api/status | python -m json.tool > /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8977/api/status)" = 401
+
+  windows-scripts:
+    name: Windows project scripts
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Follow docs/GETTING_STARTED.md, option B
+        run: |
+          . .\scripts\runtime-env.ps1
+          py -3.12 -m venv .\runtime\venv
+          & .\runtime\venv\Scripts\python.exe -m pip install -e ".[mcp]"
+          .\scripts\research.ps1 status
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Diagnose the installation
+        run: |
+          $report = .\scripts\research.ps1 doctor | Out-String | ConvertFrom-Json
+          $report | ConvertTo-Json -Depth 4
+          if ($report.errors -ne 0) { exit 1 }
+      - name: Start the service and collect a page
+        run: |
+          $service = Start-Process powershell -PassThru -ArgumentList '-ExecutionPolicy','Bypass','-File','.\scripts\start-research.ps1'
+          $ready = $false
+          foreach ($i in 1..60) { try { $page = Invoke-WebRequest http://127.0.0.1:8946/ -UseBasicParsing; $ready = $true; break } catch { Start-Sleep 1 } }
+          if (-not $ready) { throw 'The service did not start' }
+          .\scripts\research.ps1 collect https://example.com --max-pages 1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Stop-Process -Id $service.Id

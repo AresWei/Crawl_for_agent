@@ -83,6 +83,7 @@ class AdaptiveController:
         cfg.update(query=query.strip(),strategy=mode)
         if mode=='embedding':
             if type(config.get('query_expansion',False)) is not bool:raise ValueError('query_expansion must be boolean')
+            if config.get('query_expansion'):raise ValueError('query_expansion was removed with the local model')
             cfg['query_expansion']=config.get('query_expansion',False)
             cfg['alpha_shape_alpha']=.5  # Frozen upstream centroid/radius implementation ignores this value.
             cfg.update({key:_number(config,key,default) for key,default in {

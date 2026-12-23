@@ -1,18 +1,33 @@
 [build-system]
-requires = ["setuptools>=75"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "research-crawler"
-version = "0.1.0.dev0"
+version = "0.1.0.dev1"
 description = "Unified local web and social research with source-level integration"
+readme = "README.md"
 requires-python = ">=3.12"
+authors = [{name = "AresWei"}]
+license-files = ["LICENSE.md", "NOTICE.md", "licenses/*/*"]
+keywords = ["research", "web-scraping", "mcp", "ai-agents", "citations"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Programming Language :: Python :: 3.12",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+]
 dependencies = [
   "httpx[http2]==0.28.1", "aiofiles>=24.1.0", "aiosqlite>=0.21.0",
   "pydantic>=2.13.4", "fastapi>=0.115", "uvicorn>=0.30", "pillow>=10,<13", "lark>=1.2.2,<2", "cryptography>=46,<48",
   "playwright>=1.61.0", "lxml>=5.3,<7", "beautifulsoup4>=4.12", "cssselect>=1.2", "psutil>=6.1.1", "chardet==5.2.0", "fake-useragent==2.2.0",
-  "parsel==1.9.1", "xhshow==0.2.0", "socksio>=1.0", "pypdf>=7", "rank-bm25>=0.2.2", "snowballstemmer>=3", "openpyxl>=3.1,<4", "jieba==0.42.1", "wordcloud>=1.9,<2", "jsonschema>=4.23,<5"
+  "parsel==1.9.1", "xhshow==0.2.0", "socksio>=1.0", "pypdf>=7", "rank-bm25>=0.2.2", "snowballstemmer>=3", "openpyxl>=3.1,<4", "jieba==0.42.1", "jsonschema>=4.23,<5"
 ]
+
+[project.urls]
+Repository = "https://github.com/AresWei/Crawl_for_agent"
+Changelog = "https://github.com/AresWei/Crawl_for_agent/blob/main/CHANGELOG.md"
+Issues = "https://github.com/AresWei/Crawl_for_agent/issues"
 
 [project.optional-dependencies]
 test = ["pytest>=8", "pytest-asyncio>=0.24", "PyYAML>=6"]
@@ -32,11 +47,15 @@ testpaths = ["tests"]
 pythonpath = ["src"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+markers = [
+  "r1_isolated: run each case in a separate pytest process on Windows due to R1",
+  "browser: needs the Playwright browsers",
+  "upstream_source: compares with the frozen upstream trees, which are not published",
+]
 
 [tool.setuptools.package-data]
 research_crawler = ["ui/*.html", "ui/*.css", "ui/*.js"]
-"research_crawler.web" = ["LICENSE.crawl4ai", "NOTICE", "source-manifest.json", "preview-source-manifest.json", "semantic-source-manifest.json", "dispatch-source-manifest.json", "local-content-filter-source-manifest.json", "tls-source-manifest.json", "hooks-source-manifest.json", "schema-inference-source-manifest.json", "local-tables-source-manifest.json", "adaptive-source-manifest.json", "config-inventory.json", "config-source-manifest.json", "crawler-source-manifest.json", "legacy-cache-source-manifest.json", "screenshots-source-manifest.json", "http-encoding-source-manifest.json", "block-detection-source-manifest.json", "user-agents-source-manifest.json", "crawler_assets/*.js", "dom_assets/*.js", "dom_assets/*.json"]
+"research_crawler.web" = ["LICENSE.crawl4ai", "LICENSE.html2text", "NOTICE", "source-manifest.json", "preview-source-manifest.json", "semantic-source-manifest.json", "dispatch-source-manifest.json", "tls-source-manifest.json", "hooks-source-manifest.json", "adaptive-source-manifest.json", "config-inventory.json", "config-source-manifest.json", "crawler-source-manifest.json", "legacy-cache-source-manifest.json", "screenshots-source-manifest.json", "http-encoding-source-manifest.json", "block-detection-source-manifest.json", "user-agents-source-manifest.json", "crawler_assets/*.js", "dom_assets/*.js", "dom_assets/*.json"]
 "research_crawler.web.c4a" = ["LICENSE.crawl4ai", "source-manifest.json"]
 "research_crawler.platforms" = ["session-validation-source-manifest.json", "*.js", "kuaishou_assets/*.graphql", "zhihu/*.js", "tieba/*.js"]
-"research_crawler.analysis" = ["wordcloud-stopwords.txt"]
 "research_crawler.discovery" = ["LICENSE.crawl4ai", "source-manifest.json"]

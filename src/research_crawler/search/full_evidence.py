@@ -23,35 +23,57 @@ def _span(start,end):
 
 
 def _load_exact(context,evidence):
-    documents=[];citations=set()
     with context.store.connection() as db:
-        for item in evidence:
-            if not isinstance(item,dict) or type(item.get('citation')) is not int or item['citation']<1 or item['citation'] in citations:
-                raise ValueError('Evidence requires distinct positive citation IDs')
-            citations.add(item['citation'])
-            key,version=item.get('record_key'),item.get('content_hash')
-            if not isinstance(key,str) or not isinstance(version,str):
-                raise ValueError('Evidence requires an exact record key and version')
-            row=db.execute('''SELECT v.payload_json,v.source_date,v.source_date_field,o.url
-                FROM observations o JOIN records r ON r.key=o.record_key
-                JOIN record_versions v ON v.record_key=o.record_key AND v.content_hash=o.content_hash
-                WHERE o.job_id=? AND o.record_key=? AND o.content_hash=? AND r.source='web' AND r.kind='page' ''',
-                (context.job_id,key,version)).fetchone()
-            if row is None:raise ValueError('Exact web/page version is not observed in this job')
-            payload=json.loads(row['payload_json'])
-            if _sha({'payload':payload,'source_date':row['source_date'],'source_date_field':row['source_date_field']})!=version:
-                raise ValueError('Stored source content disagrees with its version hash')
-            if item.get('reference')!=f'record:{key}@{version}' or item.get('url')!=row['url']:
-                raise ValueError('Evidence reference or URL disagrees with its exact observation')
-            field=item.get('excerpt_field');text=payload.get(field) if isinstance(field,str) else None
-            span=item.get('excerpt_range')
-            if (not isinstance(text,str) or not isinstance(span,dict) or
-                type(span.get('start')) is not int or type(span.get('end')) is not int or
-                span.get('unit')!='unicode_code_points' or span.get('end_exclusive') is not True or
-                not 0<=span['start']<span['end']<=len(text) or text[span['start']:span['end']]!=item.get('excerpt')):
-                raise ValueError('Original excerpt must match its exact source field and range')
-            documents.append({'original':copy.deepcopy(item),'text':text,'start':span['start'],'end':span['end']})
+        return load_exact_documents(db, context.job_id, evidence)
+
+
+def load_exact_documents(db, job_id, evidence):
+    """Verify exact page versions inside the caller's existing read transaction."""
+    documents=[];citations=set()
+    for item in evidence:
+        if not isinstance(item,dict) or type(item.get('citation')) is not int or item['citation']<1 or item['citation'] in citations:
+            raise ValueError('Evidence requires distinct positive citation IDs')
+        citations.add(item['citation'])
+        key,version=item.get('record_key'),item.get('content_hash')
+        if not isinstance(key,str) or not isinstance(version,str):
+            raise ValueError('Evidence requires an exact record key and version')
+        row=db.execute('''SELECT v.payload_json,v.source_date,v.source_date_field,o.url,o.observed_at
+            FROM observations o JOIN records r ON r.key=o.record_key
+            JOIN record_versions v ON v.record_key=o.record_key AND v.content_hash=o.content_hash
+            WHERE o.job_id=? AND o.record_key=? AND o.content_hash=? AND r.source='web' AND r.kind='page' ''',
+            (job_id,key,version)).fetchone()
+        if row is None:raise ValueError('Exact web/page version is not observed in this job')
+        payload=json.loads(row['payload_json'])
+        if _sha({'payload':payload,'source_date':row['source_date'],'source_date_field':row['source_date_field']})!=version:
+            raise ValueError('Stored source content disagrees with its version hash')
+        if item.get('reference')!=f'record:{key}@{version}' or item.get('url')!=row['url']:
+            raise ValueError('Evidence reference or URL disagrees with its exact observation')
+        field=item.get('excerpt_field');text=payload.get(field) if isinstance(field,str) else None
+        span=item.get('excerpt_range')
+        if (not isinstance(text,str) or not isinstance(span,dict) or
+            type(span.get('start')) is not int or type(span.get('end')) is not int or
+            span.get('unit')!='unicode_code_points' or span.get('end_exclusive') is not True or
+            not 0<=span['start']<span['end']<=len(text) or text[span['start']:span['end']]!=item.get('excerpt')):
+            raise ValueError('Original excerpt must match its exact source field and range')
+        documents.append({'original':copy.deepcopy(item),'text':text,'start':span['start'],'end':span['end'],
+                          'observed_at':row['observed_at'],'source_date':row['source_date'],
+                          'source_date_field':row['source_date_field']})
     return documents
+
+
+class EvidenceIntegrityError(ValueError):
+    """Selected evidence cannot be used with this job’s stored source versions."""
+
+async def verify_exact_evidence(context, evidence):
+    """Check evidence against job observations, not against a cache or live URL."""
+    if (not isinstance(evidence, list) or not evidence
+            or any(not isinstance(item, dict) or type(item.get('citation')) is not int
+                   or item['citation'] != position for position, item in enumerate(evidence, 1))):
+        raise EvidenceIntegrityError('Expected evidence in citation order')
+    try:
+        await controlled(context, asyncio.to_thread(_load_exact, context, evidence))
+    except (ValueError, TypeError, AttributeError) as exc:
+        raise EvidenceIntegrityError('Exact collected evidence could not be verified') from exc
 
 
 def _expand(documents,budget):

@@ -1,0 +1,94 @@
+[
+  {
+    "id": "source_conflict",
+    "question": "What did the telescope teams record about the object color, and do the records agree?",
+    "sources": [
+      {
+        "id": "north",
+        "text": "The north telescope team recorded an amber object during the March observation."
+      },
+      {
+        "id": "south",
+        "text": "The south telescope team recorded a blue object during the March observation."
+      }
+    ],
+    "claims": [
+      {
+        "source": "north",
+        "text": "The north team recorded amber."
+      },
+      {
+        "source": "south",
+        "text": "The south team recorded blue."
+      }
+    ],
+    "expected_sources": [
+      "north",
+      "south"
+    ],
+    "status": "complete",
+    "insufficient": false
+  },
+  {
+    "id": "long_document",
+    "question": "What timestamp was recorded for the telescope calibration?",
+    "sources": [
+      {
+        "id": "archive",
+        "text": "The telescope calibration was completed at 04:32 UTC on March 16.",
+        "prefix_paragraphs": 220
+      }
+    ],
+    "claims": [
+      {
+        "source": "archive",
+        "text": "The calibration was completed at 04:32 UTC on March 16."
+      }
+    ],
+    "expected_sources": [
+      "archive"
+    ],
+    "status": "complete",
+    "insufficient": false
+  },
+  {
+    "id": "insufficient_evidence",
+    "question": "What was the exact mass of the telescope mirror?",
+    "sources": [
+      {
+        "id": "inventory",
+        "text": "The telescope mirror was delivered in March. This inventory does not list its mass."
+      }
+    ],
+    "claims": [],
+    "expected_sources": [],
+    "status": "partial",
+    "insufficient": true
+  },
+  {
+    "id": "resume",
+    "question": "What did the telescope observe after midnight?",
+    "sources": [
+      {
+        "id": "unavailable",
+        "unavailable": true
+      },
+      {
+        "id": "report",
+        "text": "The telescope observed a distant star after midnight during the March observation."
+      }
+    ],
+    "claims": [
+      {
+        "source": "report",
+        "text": "The telescope observed a distant star after midnight."
+      }
+    ],
+    "expected_sources": [
+      "report"
+    ],
+    "status": "partial",
+    "insufficient": false,
+    "resume": true
+  }
+]

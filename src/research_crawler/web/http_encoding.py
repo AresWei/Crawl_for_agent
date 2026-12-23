@@ -54,6 +54,22 @@ def is_text_content_type(value: str | None) -> bool:
             or mime.endswith('+json') or mime.endswith('+xml'))
 
 
+def is_plain_text(content_type: str | None, text: str) -> bool:
+    """Text a browser shows verbatim, which an HTML parser would cut at the first ``<``."""
+    mime = (content_type or '').split(';', 1)[0].strip().lower()
+    if not (mime in {'application/json', 'application/x-ndjson', 'application/ld+json', 'application/javascript',
+                     'application/x-javascript'} or mime.endswith('+json')
+            or mime.startswith('text/') and mime not in {'text/html', 'text/xml'}):
+        return False
+    # Some servers label whole HTML pages as text/plain.
+    return re.match(r'\s*(?:<!doctype\s+html|<html[\s>])', text[:1024], re.I) is None
+
+
+# The WHATWG Encoding Standard decodes these labels with their common supersets.
+_WEB_CODECS = {'gb2312': 'gb18030', 'gbk': 'gb18030', 'iso8859-1': 'cp1252', 'ascii': 'cp1252',
+               'big5': 'big5hkscs', 'euc_kr': 'cp949', 'shift_jis': 'cp932'}
+
+
 def _codec(label: str) -> str:
     if not isinstance(label, str) or not label.strip() or len(label) > 100:
         raise ValueError('Invalid text encoding')
@@ -61,7 +77,7 @@ def _codec(label: str) -> str:
         canonical = codecs.lookup(label.strip()).name
         # Empty bytes take a Python fast path which does not validate codec kind.
         b'x'.decode(canonical, errors='ignore')  # Reject non-text codecs such as base64_codec.
-        return canonical
+        return _WEB_CODECS.get(canonical, canonical)
     except (LookupError, ValueError, TypeError) as error:
         raise ValueError('Unknown or unsupported text encoding') from error
 
@@ -139,6 +155,12 @@ def decode_http_text(data: bytes, headers: Mapping[str, str] | None = None, *,
     if encoding is not None:
         declarations.insert(0, ('explicit', _codec(encoding)))
     selected = declarations[0] if declarations else None
+    if selected == ('http_charset', 'cp1252') and any(byte > 127 for byte in data):
+        try:  # A server default of ISO-8859-1 on a UTF-8 page; real Latin-1 text is not valid UTF-8.
+            data.decode('utf-8', errors='strict')
+            selected = ('utf8_valid', 'utf-8')
+        except UnicodeDecodeError:
+            pass
     # NUL-bearing input without an actual Unicode declaration is binary evidence,
     # not a reason to make an arbitrary UTF-16 guess.
     if b'\x00' in data[:_SNIFF_BYTES] and not (selected and selected[1].startswith(('utf-16', 'utf-32'))):
@@ -156,7 +178,8 @@ def decode_http_text(data: bytes, headers: Mapping[str, str] | None = None, *,
                     warnings.append('detector_unavailable')
                 else:
                     sample = data[:_DETECTION_BYTES]
-                    detected = chardet.detect(sample)
+                    # Its cost grows with the square of an unbroken run, and a run carries no evidence.
+                    detected = chardet.detect(re.sub(rb'([A-Za-z0-9+/=_-]{64})[A-Za-z0-9+/=_-]+', rb'\1 ', sample))
                     detection = {'detector': 'chardet', 'version': chardet.__version__,
                                  'sample_bytes': len(sample), 'source_bytes': len(data),
                                  'encoding': detected.get('encoding'),
@@ -181,6 +204,19 @@ def decode_http_text(data: bytes, headers: Mapping[str, str] | None = None, *,
         text = data.decode(chosen, errors='strict')
         replacements = 0
     except UnicodeDecodeError:
+        if chosen == 'cp1252':
+            # Five byte values are unassigned; browsers keep them as control characters.
+            return DecodedText(''.join(bytes([value]).decode('cp1252', errors='ignore') or chr(value) for value in data),
+                               chosen, source, content_type, len(data), 0, tuple(warnings), detection)
+        # The declaration is wrong. Believe another one, or UTF-8, only if every byte fits.
+        for other in dict.fromkeys([name for _, name in declarations] + ['utf-8']):
+            if other in (chosen, 'cp1252') or source == 'explicit':
+                continue
+            try:
+                return DecodedText(data.decode(other, errors='strict'), other, 'corrected', content_type, len(data), 0,
+                                   (*warnings, 'wrong_charset_declaration'), detection)
+            except UnicodeDecodeError:
+                pass
         text = data.decode(chosen, errors='replace')
         replacements = text.count('\ufffd')
         warnings.append('decoding_replacements')

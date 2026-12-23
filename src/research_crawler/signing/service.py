@@ -74,7 +74,7 @@ def create_app(paths, token, *, executor=compute):
         # Also reject cross-origin browser calls; the token is a local bearer credential.
         return (request.client is not None and request.client.host in ('127.0.0.1', '::1')
                 and not request.headers.get('origin')
-                and secrets.compare_digest(request.headers.get('authorization', ''), 'Bearer ' + token))
+                and secrets.compare_digest(request.headers.get('authorization', '').encode(), ('Bearer ' + token).encode()))
 
     @app.get('/v1/health')
     async def health(request: Request):

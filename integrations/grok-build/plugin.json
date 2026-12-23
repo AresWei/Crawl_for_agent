@@ -1,6 +1,6 @@
 {
   "name": "crawl-for-agent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Evidence-backed research across X (via Grok X Search), the open web and Chinese platforms (Xiaohongshu, Douyin, Weibo, Bilibili, Zhihu), with every claim linked to saved source text.",
   "author": {"name": "AresWei", "url": "https://github.com/AresWei"},
   "homepage": "https://github.com/AresWei/Crawl_for_agent",

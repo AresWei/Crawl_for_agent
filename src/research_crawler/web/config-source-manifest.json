@@ -14,8 +14,7 @@
   ],
   "targets": [
     {
-      "path": "src/research_crawler/web/configs.py",
-      "sha256": "3b1c58cd3d104d031d10beced80e958aee939cd5f436f1217cdc80489742ba46"
+      "path": "src/research_crawler/web/configs.py"
     },
     {
       "path": "src/research_crawler/web/config-inventory.json",

@@ -1,10 +1,12 @@
-"""Explicit account, named API, or local execution; no automatic API fallback."""
-from .local_model import LocalModelClient
+"""Explicit Codex account or named API execution; no automatic API fallback."""
+from .model_types import ModelUnavailable
+
+LOCAL_REMOVED = '本地模型已从本项目移除；请选择 answer_backend 为 codex 或 api。'
 
 
-def text_client(root, backend='local', *, api_profile=None):
+def text_client(root, backend='codex', *, api_profile=None):
     if backend!='api' and api_profile is not None:raise ValueError('api_profile requires answer_backend api')
-    if backend == 'local':return LocalModelClient(root)
+    if backend == 'local':raise ModelUnavailable(LOCAL_REMOVED)
     if backend == 'codex':
         from .codex_model import CodexModelClient
         return CodexModelClient(root)
@@ -12,4 +14,4 @@ def text_client(root, backend='local', *, api_profile=None):
         if not isinstance(api_profile,str) or not api_profile:raise ValueError('API backend requires an explicit api_profile')
         from .api_model import ApiModelClient
         return ApiModelClient(root,api_profile)
-    raise ValueError('answer_backend must be local, codex or api')
+    raise ValueError('answer_backend must be codex or api')

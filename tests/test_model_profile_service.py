@@ -27,7 +27,7 @@ def test_config_roundtrip_auth_status_rotation_and_no_model_call(tmp_path, monke
     monkeypatch.setattr(httpx.AsyncClient, 'request', forbidden)
     payload = {'provider': 'openai', 'base_url': 'https://example.invalid/v1',
                'model': 'fixture-model', 'api_key': 'fake-key-DO-NOT-RETURN'}
-    with TestClient(app(tmp_path)) as client:
+    with TestClient(app(tmp_path), base_url="http://127.0.0.1") as client:
         for method, path in [('GET', '/api/model-profiles'), ('PUT', '/api/model-profiles/sample'), ('DELETE', '/api/model-profiles/sample')]:
             assert client.request(method, path, json=payload).status_code == 401
         headers = {'X-Research-Token': (tmp_path / 'state/api-token').read_text()}
@@ -60,7 +60,7 @@ def test_config_roundtrip_auth_status_rotation_and_no_model_call(tmp_path, monke
 def test_validation_never_echoes_secret_body_or_builds_task_history(tmp_path):
     secret = 'fake-sensitive-KEY-123'
     good = {'provider': 'openai', 'base_url': 'https://example.invalid/v1', 'model': 'fixture', 'api_key': secret}
-    with TestClient(app(tmp_path)) as client:
+    with TestClient(app(tmp_path), base_url="http://127.0.0.1") as client:
         client.headers.update({'X-Research-Token': (tmp_path / 'state/api-token').read_text()})
         invalid = [dict(good, provider=secret), dict(good, api_key={'nested': secret}),
                    dict(good, base_url=f'https://user:{secret}@example.invalid'), dict(good, extra=secret)]
@@ -81,19 +81,17 @@ def test_actual_ui_answer_helper_keeps_api_opt_in_and_profile_scoped():
     if not node:
         pytest.skip('Node required for actual UI helper execution')
     source = (Path(__file__).parents[1] / 'src/research_crawler/ui/app.js').read_text(encoding='utf-8')
-    helper = source[source.index('function answerBackendParams('):source.index('function imageCreationParams(')]
+    helper = source[source.index('function answerBackendParams('):source.index('\nfunction ',source.index('function answerBackendParams('))]
     script = "const fields={'answer-backend':{value:'api'},'api-profile':{value:'selected'}}; const $=id=>fields[id];\n" + helper + """
 const research=answerBackendParams('research'), model=answerBackendParams('model');
 fields['answer-backend'].value='codex';const codex=answerBackendParams('research');
-fields['answer-backend'].value='local';const local=answerBackendParams('research');
-console.log(JSON.stringify({research,model,codex,local,web:answerBackendParams('web')}));
+console.log(JSON.stringify({research,model,codex,web:answerBackendParams('web')}));
 """
     result = subprocess.run([node, '-e', script], capture_output=True, text=True, check=True, timeout=10)
     actual = json.loads(result.stdout)
     assert actual['research'] == {'answer_backend': 'api', 'api_profile': 'selected', 'evidence_selection': 'context'}
     assert actual['model'] == {'answer_backend': 'api', 'api_profile': 'selected'}
     assert actual['codex'] == {'answer_backend': 'codex', 'evidence_selection': 'context'}
-    assert actual['local'] == {'answer_backend': 'local', 'evidence_selection': 'planned'}
     assert actual['web'] == {}
 
 
@@ -112,7 +110,7 @@ def test_invalid_api_job_parameters_return_safe_422_before_persistence(tmp_path)
         {'answer_backend': 'api', 'api_profile': 'sample', 'question': 'Example',
          'nested': {'api_key': secret}},
     ]
-    with TestClient(create_app(tmp_path, runner_override=runner)) as client:
+    with TestClient(create_app(tmp_path, runner_override=runner), base_url="http://127.0.0.1") as client:
         client.headers.update({'X-Research-Token': (tmp_path / 'state/api-token').read_text()})
         for params in invalid:
             response = client.post('/api/jobs', json={'kind': 'research.answer', 'params': params})

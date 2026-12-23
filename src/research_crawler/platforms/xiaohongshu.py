@@ -20,7 +20,8 @@ from .xiaohongshu_support import (Client, Page, PlatformError, UA, anonymous, ke
 CAPABILITIES = {"modes": ["search", "detail", "creator"], "comments": True, "replies": True,
     "pagination": True, "media": ["image", "cover", "video", "live_photo"],
     "signing": "local_xhshow", "creator_profiles": False, "international": True,
-    "live_validation": "pending_selected_account"}
+    "live_validation": "selected_account_samples_2026-11-07",
+    "validation_limits": ["child_replies", "homepage_next_page", "video_and_live_photo", "session_expiry_recovery"]}
 
 
 def parse_url(value, *, creator=False):

@@ -1,8 +1,8 @@
 """Source-derived browser adapters and unified provider selection.
 
 BrowserAdapter/PlaywrightAdapter from Crawl4AI (Apache-2.0), commit
-838869bdda93f25e6d50b3f50ae9577d9b19a586; see licenses and
- docs/audits/browser-providers-manifest.json. Provider lifecycle and budget
+838869bdda93f25e6d50b3f50ae9577d9b19a586; see licenses/.
+Provider lifecycle and budget
 bridge are integration code. No challenge handling or stealth injection.
 """
 from abc import ABC, abstractmethod

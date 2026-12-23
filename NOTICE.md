@@ -4,6 +4,10 @@ This product includes software developed by UncleCode (https://x.com/unclecode) 
 
 This product includes source derived from MediaCrawler (https://github.com/NanmiCoder/MediaCrawler), copyright its authors, including relakkes@gmail.com, under NON-COMMERCIAL LEARNING LICENSE 1.1.
 
+This product includes html2text 2024.2.26 (https://github.com/Alir3z4/html2text), Copyright (C) 2004-2008 Aaron Swartz and html2text contributors, under the GNU General Public License version 3, as vendored and modified by Crawl4AI.
+
+This product includes signing scripts from ShilongLee/Crawler (https://github.com/ShilongLee/Crawler), Copyright (c) 2024 lishilong0101@gmail.com, under its Non-Commercial License 1.0, and from tiam-bloom/zhihuQuestionAnswer (https://github.com/tiam-bloom/zhihuQuestionAnswer), for learning and exchange only. Both came through MediaCrawler.
+
 Project architecture, integration and documentation: AresWei.
 
 ## Modifications

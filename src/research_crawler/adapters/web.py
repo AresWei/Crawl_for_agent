@@ -27,7 +27,6 @@ CAPABILITIES = {
                 "full_hook_config_object_compatibility", "closed_shadow_dom", "original_stream_result_container_api", "adaptive_semantic_quality_acceptance", "full_url_seeder_parity", "full_domain_mapper_parity",
                 "crawler_live_layout_coverage", "full_ssl_certificate_chain", "cross_engine_stitched_acceptance"],
     "removed": ["llm_extraction", "llm_tables", "llm_content_filter", "schema_inference", "query_expansion", "c4a_generation"],
-    "acceptance": "docs/audits/web-extended-migration.md",
 }
 
 

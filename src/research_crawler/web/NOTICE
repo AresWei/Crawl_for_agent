@@ -5,3 +5,5 @@ The complete original license, including its attribution requirement, is retaine
 Original authorship is retained. source-manifest.json records source and modified file SHA-256 values.
 Source selection, application-local dependency wiring and corrected citation URL joining are local modifications.
 The application browser, HTTP lifecycle, checkpoints and storage integration are independently authored.
+
+html2text/ is html2text 2024.2.26, Copyright (C) 2004-2008 Aaron Swartz and html2text contributors, GNU GPL version 3 (LICENSE.html2text), as vendored and modified by Crawl4AI.

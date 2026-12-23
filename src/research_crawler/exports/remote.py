@@ -18,9 +18,9 @@ from ..core.records import canonical_json
 CAPABILITIES = {"handler": "export.remote", "backends": ["mysql", "postgresql", "mongodb"],
     "private_named_targets": True, "all_observed_versions": True,
     "upstream_sql_tables": 15,
-    "live_verified": {"mysql": {"version": "8.4.13", "environment": "Windows local TLS; default Proactor with owned Selector writer", "artifact": "artifacts/mysql-live.json"},
-                      "postgresql": {"version": "18.6", "environment": "Windows local SCRAM server", "artifact": "artifacts/postgres-live.json"},
-                      "mongodb": {"version": "8.0.34", "environment": "Windows authenticated standalone", "artifact": "artifacts/mongo-live.json"}},
+    "live_verified": {"mysql": {"version": "8.4.13", "environment": "Windows local TLS; default Proactor with owned Selector writer"},
+                      "postgresql": {"version": "18.6", "environment": "Windows local SCRAM server"},
+                      "mongodb": {"version": "8.0.34", "environment": "Windows authenticated standalone"}},
     "acceptance_scope": "Bounded fixture and copied public records; no arbitrary-server, production-scale or replica-durability claim"}
 
 

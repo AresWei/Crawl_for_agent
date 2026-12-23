@@ -32,7 +32,14 @@ def missing_browsers() -> tuple[str, ...]:
                      if not Path(getattr(engine, name).executable_path).is_file())
 
 
-def pytest_collection_modifyitems(items):
+def pytest_collection_modifyitems(config, items):
+    # RESEARCH_TEST_PART=1/3 keeps every third test file, so CI can share the suite between jobs.
+    if share := os.environ.get("RESEARCH_TEST_PART"):
+        part, parts = map(int, share.split("/"))
+        files = sorted({item.path for item in items})
+        kept = set(files[part::parts])
+        config.hook.pytest_deselected(items=[item for item in items if item.path not in kept])
+        items[:] = [item for item in items if item.path in kept]
     upstream = (ROOT / "upstream").is_dir()
     browser_items = [item for item in items if item.get_closest_marker("browser")]
     absent = () if os.environ.get("RESEARCH_REQUIRE_BROWSERS") == "1" or not browser_items else missing_browsers()

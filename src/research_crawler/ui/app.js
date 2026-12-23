@@ -68,7 +68,7 @@ function updateMode(){
   $('platform-options').hidden=!platform;$('session-option').hidden=local||fileMode||discovery||qa;
   $('pages-option').hidden=local||mode==='media'||fileMode;$('comments-option').hidden=!platform;
   const operation=$('platform-mode').value;
-  $('urls').placeholder=discovery?'输入一个网站或站点地图链接':fileMode?'F:\\…\n每行一个完整文件路径':local?'输入问题或要查找的词句':platform?(operation==='search'?'搜索词，每行一个':operation==='creator'?'创作者主页链接或 ID，每行一个':'帖子链接或 ID，每行一个'):'https://…\n每行一个链接';
+  $('urls').placeholder=discovery?'输入一个网站或站点地图链接':fileMode?'每行一个完整文件路径':local?'输入问题或要查找的词句':platform?(operation==='search'?'搜索词，每行一个':operation==='creator'?'创作者主页链接或 ID，每行一个':'帖子链接或 ID，每行一个'):'https://…\n每行一个链接';
   document.querySelector('label[for="urls"]').textContent=fileMode?'本机文件路径':local?'查找内容':platform&&operation==='search'?'搜索词':'来源链接';
   if(qa)document.querySelector('label[for="urls"]').textContent=mode==='qa-search'?'搜索问题':'问题 ID';
   updateAccounts();

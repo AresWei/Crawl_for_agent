@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import sysconfig
 import tomllib
 from urllib.parse import quote
 
@@ -27,6 +28,13 @@ ASSET_MANIFESTS = ("runtime/media-model-manifest.json", "runtime/semantic-model-
 
 def _now():
     return datetime.now(timezone.utc).isoformat()
+
+
+def _version():
+    try:
+        return metadata.version("research-crawler")
+    except metadata.PackageNotFoundError:
+        return "unknown"
 
 
 def _inside(root: Path, value: str | Path) -> Path:
@@ -70,7 +78,11 @@ def source_checks(root):
         manifest_name = f"source-freeze-{label}.json"
         try:
             source = _json(root, manifest_name)
-            checks.append(_check_hash(root, source["archive_path"], source["archive_sha256"]))
+            archive = _check_hash(root, source["archive_path"], source["archive_sha256"])
+            if archive.get("reason") == "FileNotFoundError":
+                # The upstream ZIPs stay in the development workspace; a public clone never has them.
+                archive.update(status="info", reason="archive_not_published")
+            checks.append(archive)
             if label == "crawl4ai":
                 license_info = source["license"]
                 checks.append(_check_hash(root, license_info["path"], license_info["sha256"]))
@@ -99,6 +111,9 @@ def _environments(root):
             continue
         candidates = [base / "Lib/site-packages", *base.glob("lib/python*/site-packages")]
         present = [p for p in candidates if p.is_dir() and p.resolve().is_relative_to(root)]
+        if name == "venv" and not present:
+            # Installed with plain pip into another environment: inspect the one that is running.
+            present = sorted({Path(sysconfig.get_path(kind)) for kind in ("purelib", "platlib")})
         yield name, present
 
 
@@ -206,32 +221,30 @@ def asset_inventory(root):
 
 def diagnose(root=None):
     root = AppPaths.discover(root).root
+    # The Windows scripts keep every cache inside the project; a plain pip install does not promise that.
+    project_owned = Path(sys.prefix).resolve().is_relative_to(root)
     paths = []
     for name in ("runtime", "cache", "temp", "models", "state", "runs", "output"):
         try:
             path = _inside(root, name)
-            paths.append({"path": name, "status": "pass" if path.is_dir() else "warning", "reason": "contained" if path.is_dir() else "missing"})
+            paths.append({"path": name, "status": "pass" if path.is_dir() else "info", "reason": "contained" if path.is_dir() else "created_when_needed"})
         except ValueError:
             paths.append({"path": name, "status": "error", "reason": "path_outside_project"})
     for key in ENV_PATHS:
         value = os.environ.get(key)
         if value:
-            paths.append({"environment_key": key, "status": "pass" if Path(value).resolve().is_relative_to(root) else "warning", "reason": "contained" if Path(value).resolve().is_relative_to(root) else "outside_project"})
+            paths.append({"environment_key": key, "status": "pass" if Path(value).resolve().is_relative_to(root) else "warning" if project_owned else "info", "reason": "contained" if Path(value).resolve().is_relative_to(root) else "outside_project"})
         else:
-            paths.append({"environment_key": key, "status": "warning", "reason": "unset"})
+            paths.append({"environment_key": key, "status": "info", "reason": "unset"})
     sources = source_checks(root)
     packages = installed_inventory(root)
     dependencies = dependency_checks(root, packages)
     assets = asset_inventory(root)
     interpreter = {"version": sys.version.split()[0], "supported": sys.version_info >= (3, 12),
-                   "project_owned": Path(sys.prefix).resolve().is_relative_to(root),
-                   "requested_drive": "F:", "root_on_requested_drive": root.drive.upper() == "F:" if os.name == "nt" else None}
+                   "project_owned": project_owned}
     errors = sum(item["status"] == "error" for item in paths + sources + dependencies)
     if not interpreter["supported"]:errors += 1
-    if not interpreter["project_owned"]:errors += 1
-    if interpreter['root_on_requested_drive'] is False:errors += 1
     warnings = sum(item["status"] == "warning" for item in paths + dependencies)
-    warnings += sum(item.get('status') == 'unavailable' for item in assets['manifests'])
     warnings += sum(not file.get('present') or file.get('size_matches') is False for item in assets['manifests'] for file in item.get('files', []))
     warnings += sum(not item['executable_present'] for item in assets['browsers'])
     return {"schema_version": 1, "recorded_at": _now(), "status": "error" if errors else "warning" if warnings else "ok", "warnings": warnings,
@@ -297,6 +310,6 @@ def build_sbom(root=None):
         components.append({"type": "application", "bom-ref": "browser:" + item["name"], "name": item["name"],
                            "properties": [{"name": "research:license-status", "value": "unknown; bundled browser dependency inventory not expanded"}]})
     return {"bomFormat": "CycloneDX", "specVersion": "1.6", "version": 1,
-            "metadata": {"timestamp": _now(), "component": {"type": "application", "bom-ref": "research-crawler", "name": "research-crawler", "version": "0.1.0.dev0"},
+            "metadata": {"timestamp": _now(), "component": {"type": "application", "bom-ref": "research-crawler", "name": "research-crawler", "version": _version()},
                          "properties": [{"name": "research:scope", "value": "Installed Python distributions in three owned environments, two frozen sources, browser revisions and asset manifest references; no bundled native dependency expansion or license clearance"}]},
             "components": components, "dependencies": [{"ref": "research-crawler", "dependsOn": [c["bom-ref"] for c in components]}] + dependencies}

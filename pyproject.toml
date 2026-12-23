@@ -40,7 +40,7 @@ markers = [
 
 [tool.setuptools.package-data]
 research_crawler = ["ui/*.html", "ui/*.css", "ui/*.js"]
-"research_crawler.web" = ["LICENSE.crawl4ai", "NOTICE", "source-manifest.json", "preview-source-manifest.json", "semantic-source-manifest.json", "dispatch-source-manifest.json", "tls-source-manifest.json", "hooks-source-manifest.json", "adaptive-source-manifest.json", "config-inventory.json", "config-source-manifest.json", "crawler-source-manifest.json", "legacy-cache-source-manifest.json", "screenshots-source-manifest.json", "http-encoding-source-manifest.json", "block-detection-source-manifest.json", "user-agents-source-manifest.json", "crawler_assets/*.js", "dom_assets/*.js", "dom_assets/*.json"]
+"research_crawler.web" = ["LICENSE.crawl4ai", "LICENSE.html2text", "NOTICE", "source-manifest.json", "preview-source-manifest.json", "semantic-source-manifest.json", "dispatch-source-manifest.json", "tls-source-manifest.json", "hooks-source-manifest.json", "adaptive-source-manifest.json", "config-inventory.json", "config-source-manifest.json", "crawler-source-manifest.json", "legacy-cache-source-manifest.json", "screenshots-source-manifest.json", "http-encoding-source-manifest.json", "block-detection-source-manifest.json", "user-agents-source-manifest.json", "crawler_assets/*.js", "dom_assets/*.js", "dom_assets/*.json"]
 "research_crawler.web.c4a" = ["LICENSE.crawl4ai", "source-manifest.json"]
 "research_crawler.platforms" = ["session-validation-source-manifest.json", "*.js", "kuaishou_assets/*.graphql", "zhihu/*.js", "tieba/*.js"]
 "research_crawler.discovery" = ["LICENSE.crawl4ai", "source-manifest.json"]

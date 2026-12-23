@@ -63,6 +63,7 @@ def test_reader_handles_inert_untrusted_text_and_insufficiency():
     assert '<blockquote' not in html and 'href="#quote-' not in html
 
 
+@pytest.mark.browser
 def test_reader_keyboard_roundtrip_and_technical_details(tmp_path):
     quote = '## **原文片段**：🧭 中文验收\r\n一段原文。'
     projection = _project([_support(0, quote), _support(1, '### 另一个来源', citation=2, key='c', version='d')])

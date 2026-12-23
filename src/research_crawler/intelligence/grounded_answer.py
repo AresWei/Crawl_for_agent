@@ -3,7 +3,7 @@ import copy
 import json
 import httpx
 
-from .answer_review import review_claims
+from .answer_review import review_claims, strip_fence
 from .quote_matching import match_quote
 from .question_gaps import question_units, recorded_gaps, public_question_gaps
 from .model_types import LocalModelUnavailable
@@ -35,7 +35,7 @@ GROUNDED_SCHEMA['json_schema']['schema']['properties']['claims']['maxItems'] = 3
 
 
 def _parse_answer(text):
-    value = json.loads(text)
+    value = json.loads(strip_fence(text))
     if not isinstance(value,dict) or type(value.get('insufficient')) is not bool or not isinstance(value.get('claims'),list) or not isinstance(value.get('limits'),str):
         raise ValueError('Model answer does not match the evidence format')
     return value
@@ -146,7 +146,7 @@ async def repair_rejected_claims(model, review, evidence, *, max_tokens=640):
         record.update(raw_output=output.text,usage=output.usage,model=output.model,
                       latency_ms=output.latency_ms,finish_reason=output.finish_reason)
         if output.finish_reason=='length':raise ValueError('truncated_claim_repair')
-        value=json.loads(output.text)
+        value=json.loads(strip_fence(output.text))
         if not isinstance(value,dict) or set(value)!={'repairs'} or not isinstance(value['repairs'],list) or len(value['repairs'])>len(packets):
             raise ValueError('invalid_claim_repair_shape')
         candidates=[];seen=set()

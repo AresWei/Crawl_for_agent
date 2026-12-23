@@ -61,6 +61,7 @@ def runtime(tmp_path):
     store=Store(paths.database)
     return store,JobRunner(store,paths)
 
+@pytest.mark.browser
 @pytest.mark.parametrize('provider,engine',ENGINES)
 @pytest.mark.asyncio
 async def test_actual_dynamic_cookie_redirect_adapter_cleanup(tmp_path,site,provider,engine):
@@ -96,6 +97,7 @@ async def test_actual_dynamic_cookie_redirect_adapter_cleanup(tmp_path,site,prov
     assert not sessions[0].browser.is_connected()
     if sessions[0].network_bridge:assert sessions[0].network_bridge.closed
 
+@pytest.mark.browser
 @pytest.mark.parametrize('provider,engine',ENGINES)
 @pytest.mark.asyncio
 async def test_actual_bytes_and_request_budgets(tmp_path,site,provider,engine):
@@ -120,6 +122,7 @@ async def test_actual_bytes_and_request_budgets(tmp_path,site,provider,engine):
     assert sessions[0].budget.bytes>4096
     assert not sessions[0].browser.is_connected()
 
+@pytest.mark.browser
 @pytest.mark.parametrize("provider", ["playwright", "patchright"])
 @pytest.mark.asyncio
 async def test_chromium_queued_budget_on_close(tmp_path, site, provider, monkeypatch):
@@ -168,6 +171,7 @@ async def test_chromium_queued_budget_on_close(tmp_path, site, provider, monkeyp
     assert sessions[0].budget.bytes > 4096
     assert not sessions[0].browser.is_connected()
 
+@pytest.mark.browser
 @pytest.mark.parametrize('provider,engine',ENGINES)
 @pytest.mark.asyncio
 async def test_actual_cancel_cleanup(tmp_path,site,provider,engine):
@@ -193,6 +197,7 @@ def test_unsupported_before_launch(key):
         with pytest.raises(ValueError):validate_provider_options({'browser_type':engine,key:True})
 
 
+@pytest.mark.browser
 @pytest.mark.parametrize('provider,engine',ENGINES)
 @pytest.mark.asyncio
 async def test_redirect_request_budget(tmp_path,site,provider,engine):
@@ -208,6 +213,7 @@ async def test_redirect_request_budget(tmp_path,site,provider,engine):
     assert result['status']=='partial' and result['summary']['reason']=='request_budget',result
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_patchright_owned_exports_download_and_job_storage_isolation(tmp_path,site):
     base,_,_=site
@@ -235,6 +241,7 @@ async def test_patchright_owned_exports_download_and_job_storage_isolation(tmp_p
         assert result['status']=='complete',(result['status'],result.get('summary'),result.get('error'))
 
 
+@pytest.mark.browser
 @pytest.mark.parametrize('engine',['firefox','webkit'])
 @pytest.mark.asyncio
 async def test_non_cdp_known_length_headers_stop(tmp_path,site,engine):
@@ -252,6 +259,7 @@ async def test_non_cdp_known_length_headers_stop(tmp_path,site,engine):
     assert not sessions[0].browser.is_connected()
 
 
+@pytest.mark.browser
 @pytest.mark.parametrize('engine',['firefox','webkit'])
 @pytest.mark.asyncio
 async def test_real_web_collect_lifecycle_with_budget_evidence(tmp_path,site,engine,monkeypatch):

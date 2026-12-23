@@ -84,6 +84,7 @@ async def trigger(ctx, session, url, page=None):
     return await session.downloads.settle(page)
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_real_parallel_attachment_bytes_hash_names_and_cleanup(tmp_path, attachment_server):
     base, body, _ = attachment_server
@@ -113,6 +114,7 @@ async def test_real_parallel_attachment_bytes_hash_names_and_cleanup(tmp_path, a
     assert not retained[0].downloads.temporary.exists()
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 @pytest.mark.parametrize("action", ["limit", "cancel"])
 async def test_slow_unknown_size_cancel_before_completion(tmp_path, attachment_server, action, monkeypatch):
@@ -192,6 +194,7 @@ def wait_for_scripted_download(monkeypatch):
     monkeypatch.setattr(web_runtime, "BrowserHooks", lambda spec=None: hooks)
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 @pytest.mark.parametrize("direct", [True, False])
 async def test_web_collect_download_integration(tmp_path, attachment_server, direct, monkeypatch):
@@ -217,6 +220,7 @@ async def test_web_collect_download_integration(tmp_path, attachment_server, dir
     assert json.loads((paths.run(job) / "downloads/download-receipts.json").read_text(encoding="utf-8"))["downloads"][0]["sha256"] == receipt["sha256"]
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_web_collect_failed_download_is_partial_with_receipt(tmp_path, attachment_server, monkeypatch):
     from research_crawler.adapters.web import register

@@ -1,4 +1,5 @@
 """Real browser -> authenticated app -> exact SQLite capture -> offline ZIP."""
+import pytest
 import io
 from urllib.parse import urlsplit
 from zipfile import ZipFile
@@ -10,6 +11,7 @@ from research_crawler.intelligence.evidence_coverage import build_evidence_cover
 from test_workbench_evidence import HIDDEN, QUOTE, fixture, make_answer
 
 
+@pytest.mark.browser
 def test_reviewed_evidence_download_and_offline_review(fixture, tmp_path):
     from research_crawler.exports.evidence_package import verify_package
 

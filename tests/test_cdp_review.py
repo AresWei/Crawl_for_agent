@@ -30,6 +30,7 @@ async def test_selected_external_target_is_rejected_before_browser_or_navigation
     assert not list((paths.root / "cache/web-pages").glob("*.json"))
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_owned_session_navigation_is_serial_and_keeps_url_evidence(tmp_path, monkeypatch, site):
     paths, store, runner = runtime(tmp_path)

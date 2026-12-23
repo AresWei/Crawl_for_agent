@@ -1,5 +1,6 @@
 """Synthetic local identity tests; no platform/browser or real account access."""
 import json
+import os
 from contextlib import AsyncExitStack
 from types import SimpleNamespace
 
@@ -41,6 +42,7 @@ def test_reserved_target_rejected_without_state_read(tmp_path, name):
     assert not paths.profile("bili", name).exists()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="CookieBridge stores sessions only with Windows DPAPI")
 def test_save_replace_and_bridge_never_retain_old_permission(tmp_path):
     paths, _, _ = runtime(tmp_path)
     accounts = AccountStore(paths)

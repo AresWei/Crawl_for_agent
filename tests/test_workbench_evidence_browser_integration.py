@@ -1,4 +1,5 @@
 """Exercise the real workbench and real ASGI evidence endpoint on a local stored job."""
+import pytest
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -6,6 +7,7 @@ from playwright.sync_api import expect, sync_playwright
 from test_workbench_evidence import HIDDEN, QUOTE, fixture
 
 
+@pytest.mark.browser
 def test_workbench_click_highlights_stored_version_through_real_service(fixture):
     client, _, route_path, params, _, job, original, _ = fixture
     requests = []

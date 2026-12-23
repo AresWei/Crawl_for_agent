@@ -214,6 +214,7 @@ def test_rich_document_base_tables_schema_media_and_options():
     assert result["chunks"] == [result["markdown"]]
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_browser_context_js_wait_hooks_and_session_steps(tmp_path, graph_site):
     base, _, _ = graph_site

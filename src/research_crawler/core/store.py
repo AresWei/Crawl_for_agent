@@ -55,6 +55,18 @@ def validate_answer_params(kind: str, params: dict) -> None:
                 raise ValueError('API source_context_chars must be an integer 1..64000')
 
 
+_CREDENTIAL_HEADER = re.compile(r"authorization|cookie|token|secret|api[-_]?key|password", re.I)
+
+
+def reject_credential_headers(params: dict) -> None:
+    """Task parameters are stored and shown in plain text, so they must not carry a login."""
+    configs = params.get("run_configs")
+    for item in [params, *(configs if isinstance(configs, list) else [])]:
+        headers = item.get("headers") if isinstance(item, dict) else None
+        if isinstance(headers, dict) and any(_CREDENTIAL_HEADER.search(str(name)) for name in headers):
+            raise ValueError("Credential headers are not accepted in task parameters; save a site account instead")
+
+
 TRANSITIONS = {
     "pending": {"running", "cancelled"},
     "running": {"complete", "partial", "auth_required", "failed", "paused", "cancelled", "interrupted"},

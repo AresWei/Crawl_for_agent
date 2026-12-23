@@ -21,6 +21,7 @@ def test_recycle_config_and_identity_guards():
             recycle_limit({'max_pages_before_recycle': 2, key: 'selected'})
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_generations_drain_without_interrupting_live_pages(tmp_path):
     browsers = []
@@ -58,6 +59,7 @@ async def test_actual_generations_drain_without_interrupting_live_pages(tmp_path
     assert all(not browser.is_connected() for browser in browsers)
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_runtime_recycle_retains_session_page(tmp_path):
     async with AsyncExitStack() as stack:
@@ -119,6 +121,7 @@ async def test_pending_generation_cap_cancellation_does_not_close_live_pages():
     assert all(session.closed for session in sessions)
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_web_collect_scoped_pool_reports_actual_launches(tmp_path):
     from research_crawler.web.runtime import collect_web

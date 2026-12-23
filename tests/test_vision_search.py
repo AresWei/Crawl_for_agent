@@ -21,6 +21,11 @@ def test_generated_visual_claims_and_creation_are_purged_but_ocr_asr_remain(tmp_
     # Simulate an existing index built by the older permissive release. Refresh
     # must remove already-indexed generated text, not just skip future inserts.
     with store.connection() as db:
+        db.execute('DROP TABLE search_local_docs')
+        db.execute('DROP TABLE search_local_fts')
+        db.execute("""CREATE VIRTUAL TABLE search_local_fts USING fts5(
+            record_key UNINDEXED, content_hash UNINDEXED, fields_json UNINDEXED,
+            title, body, tokenize='unicode61')""")
         for record in records[:2]:
             db.execute('INSERT INTO search_local_fts VALUES(?,?,?,?,?)',
                 (record.key,record.content_hash,canonical_json(record.payload),'',record.payload['text']))

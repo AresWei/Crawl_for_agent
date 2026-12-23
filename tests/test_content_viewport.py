@@ -27,6 +27,7 @@ def test_config_routes_modes_and_fit():
     assert params['text_mode'] and params['light_mode'] and params['adjust_viewport_to_content']
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_runtime_content_fit_and_reused_page_restoration(tmp_path):
     async with AsyncExitStack() as stack:
@@ -48,6 +49,7 @@ async def test_actual_runtime_content_fit_and_reused_page_restoration(tmp_path):
         assert await page.evaluate('[innerWidth,innerHeight,devicePixelRatio]') == [800,600,2]
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_restore_after_cancellation_and_failed_apply(tmp_path):
     async with AsyncExitStack() as stack:
@@ -88,6 +90,7 @@ async def test_actual_restore_after_cancellation_and_failed_apply(tmp_path):
         assert await page.evaluate('[innerWidth,innerHeight]') == [800,600]
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_adjust_only_waits_for_image_geometry(tmp_path, monkeypatch):
     from research_crawler.web import content_viewport

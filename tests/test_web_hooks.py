@@ -25,6 +25,7 @@ async def session(tmp_path, params=None, hooks=None):
         yield WebSession(ctx, hooks=hooks), ctx
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_native_signatures_upstream_order_and_reused_session(tmp_path):
     events, registry = [], BrowserHooks()
@@ -79,6 +80,7 @@ async def test_native_signatures_upstream_order_and_reused_session(tmp_path):
         assert 'PRIVATE_IGNORED_HTML' not in first[0] and 'Second evidence' in second[0]
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_json_html_transform_and_script_variants_without_result_leak(tmp_path):
     params = {'session_id': 'variants', 'js_code_before_wait': [
@@ -103,6 +105,7 @@ async def test_json_html_transform_and_script_variants_without_result_leak(tmp_p
         assert web.browser_launches == 1
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_failures_preserve_html_and_timeout_closes_owned_retained_page(tmp_path):
     params = {'session_id':'timeout', 'script_timeout_seconds':2,
@@ -121,6 +124,7 @@ async def test_failures_preserve_html_and_timeout_closes_owned_retained_page(tmp
         assert web.details['https://fixture.test/']['capture_interrupted']
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_hook_timeout_and_control_cancellation(tmp_path):
     registry, entered = BrowserHooks(), asyncio.Event()
@@ -142,6 +146,7 @@ async def test_hook_timeout_and_control_cancellation(tmp_path):
             await asyncio.wait_for(task, 2)
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_script_navigation_continues_in_new_document(tmp_path, site):
     base, _, _ = site
@@ -153,6 +158,7 @@ async def test_script_navigation_continues_in_new_document(tmp_path, site):
         assert web.details['https://fixture.test/']['javascript_execution']['success']
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_borrowed_cdp_rejection_does_not_close_target(tmp_path):
     async with async_playwright() as playwright:
@@ -189,6 +195,7 @@ def test_serialized_python_rejected_and_script_budgets():
         scripts('x' * 1_000_001)
 
 
+@pytest.mark.browser
 @pytest.mark.parametrize('provider', ['playwright', 'patchright'])
 @pytest.mark.asyncio
 async def test_provider_main_world_hooks_scripts_and_wait(tmp_path, site, provider):
@@ -203,6 +210,7 @@ async def test_provider_main_world_hooks_scripts_and_wait(tmp_path, site, provid
         assert 'data-hook="17"' in html and 'data-result="18"' in html
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_runner_failure_is_partial_preserves_source_and_bypasses_cache(tmp_path):
     paths, store, runner = runtime(tmp_path)
@@ -218,6 +226,7 @@ async def test_runner_failure_is_partial_preserves_source_and_bypasses_cache(tmp
     assert not list((paths.root / 'cache/web-pages').glob('*.json'))
 
 
+@pytest.mark.upstream_source
 def test_hooks_source_manifest_hashes():
     root = Path(__file__).resolve().parents[1]
     directory = root / 'src/research_crawler/web'

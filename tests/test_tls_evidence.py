@@ -67,6 +67,7 @@ async def test_shared_http_tls_certificate_exports_exact_connection(tmp_path,tls
     assert 'Verified fixture source' in payload['markdown']
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_owned_browser_tls_actual_leaf_and_explicit_verification_limit(tmp_path,tls_site):
     url,pem,der=tls_site

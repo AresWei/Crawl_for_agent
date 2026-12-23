@@ -32,6 +32,7 @@ async def test_concurrent_profile_open_is_rejected_without_acquiring_lock(tmp_pa
         pass
 
 
+@pytest.mark.browser
 async def test_concurrent_owned_open_reuses_one_context_and_closes(tmp_path):
     async with AsyncExitStack() as resources:
         ctx = context(tmp_path, resources)
@@ -66,6 +67,7 @@ def worker_site():
         yield f"http://127.0.0.1:{server.server_port}", requests
 
 
+@pytest.mark.browser
 async def test_owned_context_cannot_spawn_unbudgeted_service_worker(tmp_path, worker_site):
     paths = AppPaths.discover(tmp_path)
     paths.initialize()

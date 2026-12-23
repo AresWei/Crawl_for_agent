@@ -4,8 +4,10 @@ import asyncio
 import importlib
 import importlib.util
 import json
+import os
 import re
 import secrets
+import sqlite3
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -20,8 +22,9 @@ from pydantic import BaseModel, Field
 from . import __version__
 from .core.jobs import JobRunner, NeedsLogin
 from .core.paths import AppPaths
-from .core.store import StateConflict, Store, platform_resume_limits
+from .core.store import StateConflict, Store, platform_resume_limits, reject_credential_headers
 from .core.accounts import AccountStore, ProxyStore
+from .core.errors import ignored_parameters, safe_message
 
 
 class NewJob(BaseModel):
@@ -79,6 +82,17 @@ def build_runner(store: Store, paths: AppPaths) -> tuple[JobRunner, dict]:
     return runner, modules
 
 
+def brief_record(item: dict) -> dict:
+    """Identity and the opening text of one saved record, without its page source."""
+    payload = item["payload"]
+    kept = {key: payload[key] for key in ("title", "url", "source_usable") if key in payload}
+    for key in ("text", "markdown", "content", "desc", "description", "snippet"):
+        if isinstance(payload.get(key), str) and payload[key].strip():
+            kept[key] = payload[key][:2000]
+            break
+    return {**{key: item.get(key) for key in ("source", "kind", "url", "record_key", "content_hash")}, "payload": kept}
+
+
 def create_app(root: str | Path | None = None, *, runner_override: JobRunner | None = None) -> FastAPI:
     paths = AppPaths.discover(root)
     paths.initialize()
@@ -94,10 +108,13 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
     token_file = paths.root / "state" / "api-token"
     if not token_file.exists():
         try:
-            with token_file.open("x", encoding="utf-8") as handle:
+            descriptor = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
                 handle.write(secrets.token_urlsafe(32))
         except FileExistsError:
             pass
+    if os.name != "nt":
+        token_file.chmod(0o600)  # Earlier versions created it with the default permissions.
     token = token_file.read_text(encoding="utf-8").strip()
     if len(token) < 32:
         raise RuntimeError("Invalid local API token; refusing to expose the application")
@@ -111,23 +128,28 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
         if active:
             await asyncio.gather(*active.values(), return_exceptions=True)
 
-    app = FastAPI(title="Research Crawler", version=__version__, lifespan=lifespan)
+    app = FastAPI(title="Research Crawler", version=__version__, lifespan=lifespan,
+                  docs_url=None, redoc_url=None, openapi_url=None)
     app.state.paths, app.state.store, app.state.runner = paths, store, runner
     ui = Path(__file__).parent / "ui"
     app.mount("/assets", StaticFiles(directory=ui), name="assets")
 
     @app.middleware("http")
     async def local_access(request: Request, call_next):
-        host = request.url.hostname
-        if host not in {"127.0.0.1", "localhost", "::1", "testserver"}:
+        # Compare the raw header: URL parsing accepts malformed values such as 127.0.0.1:80.example.
+        if re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\]|testserver)(?::\d{1,5})?",
+                        request.headers.get("host", ""), re.I) is None:
             return JSONResponse({"detail": "Local host required"}, status_code=403)
         origin = request.headers.get("origin")
         if origin and origin != f"{request.url.scheme}://{request.url.netloc}" and not request.url.path.startswith('/bridge/v1/'):
             return JSONResponse({"detail": "Cross-origin access denied"}, status_code=403)
         if request.url.path.startswith("/api/"):
             provided = request.headers.get("x-research-token", "")
-            if not secrets.compare_digest(provided, token):
+            if not secrets.compare_digest(provided.encode("utf-8"), token.encode("utf-8")):
                 return JSONResponse({"detail": "Local API authentication required"}, status_code=401)
+            length = request.headers.get("content-length", "0")
+            if not length.isdigit() or int(length) > 32_000_000:
+                return JSONResponse({"detail": "The request body is larger than 32 MB"}, status_code=413)
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -135,6 +157,12 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
         if request.url.path == "/":
             response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; frame-ancestors 'none'; base-uri 'none'"
         return response
+
+    @app.exception_handler(sqlite3.OperationalError)
+    async def database_busy(request: Request, error: sqlite3.OperationalError):
+        if "locked" not in str(error) and "busy" not in str(error):
+            raise error
+        return JSONResponse({"detail": "The local database is busy; try again in a moment"}, status_code=503)
 
     @app.exception_handler(KeyError)
     async def missing(request: Request, error: KeyError):
@@ -376,9 +404,15 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
                 raise HTTPException(422, "raw_html must contain at most 5000000 UTF-8 bytes")
             if not urls and not local_files and raw_html is None:
                 raise HTTPException(422, "Provide urls, local_files or raw_html")
+            from .web.inputs import allowed_local, local_path
             for value in local_files:
-                if not isinstance(value, str) or not Path(value).is_absolute() or not Path(value).is_file():
+                if (not isinstance(value, str) or value.startswith(("//", "\\\\")) or not Path(value).is_absolute()
+                        or not Path(value).is_file()):
                     raise HTTPException(422, "local_files must identify explicit existing absolute file paths")
+                try:
+                    allowed_local(value, paths.root / "state")
+                except ValueError as error:
+                    raise HTTPException(422, str(error)) from None
             for url in urls:
                 try:
                     parsed = urlparse(url) if isinstance(url, str) else None
@@ -386,8 +420,7 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
                     if parsed and parsed.scheme == "raw":
                         valid = bool(parsed.path or parsed.netloc) and len(url.encode("utf-8")) <= 5_000_000
                     elif parsed and parsed.scheme == "file":
-                        from .web.inputs import local_path
-                        valid = local_path(url).is_file()
+                        valid = allowed_local(local_path(url), paths.root / "state").is_file()
                 except (ValueError, OSError):
                     valid = False
                 if not valid:
@@ -398,22 +431,49 @@ def create_app(root: str | Path | None = None, *, runner_override: JobRunner | N
             if len(active) >= 2:
                 raise HTTPException(429, "Two tasks are already running; wait or pause one")
             try:
+                reject_credential_headers(body.params)
                 job = await asyncio.to_thread(store.create_job, body.kind, body.params)
-            except ValueError:
-                raise HTTPException(422, '任务参数无效。API 回答请指定配置名称，密钥和连接参数应在模型 API 配置中保存。') from None
+            except ValueError as error:
+                raise HTTPException(422, safe_message(error) or
+                    '任务参数无效。API 回答请指定配置名称，密钥和连接参数应在模型 API 配置中保存。') from None
             launch(job["id"])
-        return job
+        ignored = await asyncio.to_thread(ignored_parameters, body.params)
+        return {**job, "ignored_parameters": ignored} if ignored else job
 
     @app.get("/api/jobs/{job_id}")
-    def inspect_job(job_id: str, view: Literal["full", "progress"] = "full"):
+    def inspect_job(job_id: str, view: Literal["full", "brief", "progress"] = "full"):
         if view == "progress":
             result = store.job_progress(job_id)
         else:
             job = store.job(job_id)
-            result = {"job": job, "counts": store.counts(job_id), "resume_limits": platform_resume_limits(job),
-                      "records": store.observations(job_id), "events": store.events(job_id)}
+            result = {"job": job, "counts": store.counts(job_id), "resume_limits": platform_resume_limits(job)}
+            if view == "brief":
+                result["records"] = [brief_record(item) for item in store.observations(job_id, limit=20)]
+            else:
+                result.update(records=store.observations(job_id), events=store.events(job_id))
         result["waiting_for_login"] = job_id in getattr(getattr(runner, "login_manager", None), "waiting", {})
         return JSONResponse(result)
+
+    @app.get("/api/records/{record_key}/{content_hash}")
+    def record_text(record_key: str = PathParam(pattern=r"^[0-9a-f]{64}$"),
+                    content_hash: str = PathParam(pattern=r"^[0-9a-f]{64}$"),
+                    offset: int = Query(0, ge=0, le=2**31-1), limit: int = Query(8000, ge=1, le=40000)):
+        """A slice of one saved version's readable text, for callers that hold a record: reference."""
+        with store.connection() as db:
+            row = db.execute("""SELECT r.source,r.kind,r.url,v.payload_json,v.source_date FROM record_versions v
+                JOIN records r ON r.key=v.record_key WHERE v.record_key=? AND v.content_hash=?""",
+                (record_key, content_hash)).fetchone()
+        if row is None:
+            raise HTTPException(404, "Record version not found")
+        payload = json.loads(row["payload_json"])
+        field = next((name for name in ("markdown", "text", "content", "desc", "description", "snippet")
+                      if isinstance(payload.get(name), str) and payload[name].strip()), None)
+        text = payload[field] if field else ""
+        end = min(len(text), offset + limit)
+        return JSONResponse({"reference": f"record:{record_key}@{content_hash}", "source": row["source"], "kind": row["kind"],
+            "url": payload.get("url") or row["url"], "title": payload.get("title"), "source_date": row["source_date"],
+            "source_usable": payload.get("source_usable") is not False, "field": field, "text": text[offset:end],
+            "offset": offset, "total_characters": len(text), "next_offset": end if end < len(text) else None})
 
     @app.get("/api/jobs/{job_id}/records")
     def job_records(job_id: str, offset: int = Query(0, ge=0, le=2**31-1), limit: int = Query(20, ge=1, le=50)):

@@ -92,6 +92,7 @@ async def test_http_discovery_budget_resume_does_not_repeat_committed_page(tmp_p
     assert counts["/next"] == 1
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_headless_dynamic_capture_and_browser_reuse(tmp_path, site):
     base, _, _ = site
@@ -109,6 +110,7 @@ async def test_actual_headless_dynamic_capture_and_browser_reuse(tmp_path, site)
     assert dynamic["coverage"]["scope"] == "captured_dom"
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_cancel_while_browser_waits_returns_promptly_and_no_false_commit(tmp_path, site):
     base, _, requested = site

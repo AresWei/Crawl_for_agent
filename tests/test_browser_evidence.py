@@ -47,6 +47,7 @@ async def test_supplied_authorization_is_rejected_before_observation(tmp_path, m
     assert store.observations(job['id'])==[]
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_real_browser_events_redacted_body_tls_and_artifact(tmp_path,diagnostic_site):
     paths,store,runner=runtime(tmp_path)
@@ -72,6 +73,7 @@ async def test_real_browser_events_redacted_body_tls_and_artifact(tmp_path,diagn
     assert all('sensitive-fixture-value' not in e.get('url','') for e in events)
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_browser_event_cap_partial_keeps_original(tmp_path,diagnostic_site):
     paths,store,runner=runtime(tmp_path)
@@ -85,6 +87,7 @@ async def test_browser_event_cap_partial_keeps_original(tmp_path,diagnostic_site
     assert coverage['events']==2 and coverage['omitted_events']>0
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_shared_session_listeners_do_not_accumulate(tmp_path,diagnostic_site):
     paths,store,runner=runtime(tmp_path)
@@ -99,6 +102,7 @@ async def test_shared_session_listeners_do_not_accumulate(tmp_path,diagnostic_si
         assert len([e for e in evidence['events'] if e['event_type']=='console'])==1
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_response_body_option_alone_activates_observation(tmp_path,diagnostic_site):
     paths,store,runner=runtime(tmp_path)

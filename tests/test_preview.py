@@ -14,6 +14,7 @@ from research_crawler.web.preview import preview_links
 from test_web import site, runtime
 
 
+@pytest.mark.upstream_source
 def test_preview_pure_source_manifest():
     root=Path(__file__).resolve().parents[1]
     directory=root/'src/research_crawler/web'

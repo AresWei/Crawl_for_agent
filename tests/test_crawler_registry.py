@@ -64,6 +64,7 @@ async def test_challenge_stops_before_schema_extraction():
     assert result['limits']==['challenge_required'] and result['records']==[]
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_original_google_image_field_mapping_in_actual_browser():
     params=prepare_crawler_params({'raw_html':'<html></html>','crawler':{'name':'google_search','search_type':'image','max_records':1}})

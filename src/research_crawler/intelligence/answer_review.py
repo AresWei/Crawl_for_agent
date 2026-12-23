@@ -10,6 +10,12 @@ import json
 import re
 
 
+def strip_fence(text):
+    """Models often wrap the requested JSON in one Markdown code fence; the content is unchanged."""
+    match = re.fullmatch(r"\s*```(?:json)?\s*\n(.*?)\n?\s*```\s*", text, re.S | re.I) if isinstance(text, str) else None
+    return match.group(1) if match else text
+
+
 class SupportReviewError(ValueError):
     def __init__(self,reason,raw_output):
         super().__init__(reason)
@@ -147,7 +153,7 @@ async def review_claims(model, claims, evidence, *, saved_receipt=None):
 
 def _parse_review(raw_output,claims,packets):
     try:
-        value=json.loads(raw_output)
+        value=json.loads(strip_fence(raw_output))
     except (ValueError,TypeError):
         raise SupportReviewError('invalid_support_review_json',raw_output) from None
     checks=value.get('checks') if isinstance(value,dict) else None

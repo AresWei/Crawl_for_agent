@@ -102,6 +102,7 @@ def test_unsupported_provider_and_invalid_limits_are_not_silently_accepted(confi
     with pytest.raises(ValueError):AdaptiveController(config)
 
 
+@pytest.mark.upstream_source
 def test_frozen_source_manifest_matches_actual_algorithms():
     root=Path(__file__).resolve().parents[1]
     manifest=json.loads((root/'src/research_crawler/web/adaptive-source-manifest.json').read_text())

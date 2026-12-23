@@ -37,6 +37,7 @@ def adequacy_site():
     server.shutdown();server.server_close();worker.join(timeout=2)
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_static_script_baseline_vs_http_first_and_dynamic_once(tmp_path,adequacy_site,monkeypatch):
     base,counts,_=adequacy_site;_,store,runner=runtime(tmp_path)
@@ -74,6 +75,7 @@ async def test_actual_static_script_baseline_vs_http_first_and_dynamic_once(tmp_
     target.write_text(json.dumps(report,indent=2),encoding='utf-8')
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_requested_field_missing_from_http_uses_browser_once(tmp_path,adequacy_site):
     base,counts,_=adequacy_site;_,store,runner=runtime(tmp_path)

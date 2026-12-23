@@ -20,9 +20,53 @@ SOURCE_FILTER_ARGS = (DERIVED_SOURCE, "local_model", "analysis", "web_search", "
 def _parameters(query: Any, limit: Any) -> tuple[str, int]:
     if not isinstance(query, str) or not query.strip() or len(query) > 300:
         raise ValueError("query must contain 1 to 300 characters")
+    if any(ord(character) < 32 and character not in "\t\n\r" for character in query):
+        raise ValueError("query must not contain control characters")
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 50:
         raise ValueError("limit must be an integer from 1 to 50")
     return query.strip(), limit
+
+
+_CJK = "\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af\uf900-\ufaff"
+_CJK_RUN = re.compile(f"[{_CJK}]+")
+_STOP_WORDS = frozenset("""的 了 是 在 和 与 及 或 有 也 都 就 而 被 把 对 从 到 为 以 于 上 下 中 吗 呢 吧 啊 什么 怎么 怎样 如何
+    为什么 哪些 哪个 哪里 谁 多少 是否 可以 这个 那个 我们 你们 他们 一个 a an the of in on at to for and or is are was were be been do does did
+    what which who whom whose when where why how that this these those it its as by with from can could should would will may""".split())
+
+
+def cjk_bigrams(text: str) -> str:
+    """Overlapping character pairs, so a phrase query finds any Chinese, Japanese or Korean substring."""
+    return " ".join(run[i:i + 2] for run in _CJK_RUN.findall(text) for i in range(len(run) - 1))
+
+
+def _term(term: str) -> str:
+    """One literal query term as full-text syntax; user text never acts as an operator."""
+    parts = []
+    for piece in re.findall(f"[{_CJK}]+|[^{_CJK}]+", term):
+        if _CJK_RUN.fullmatch(piece):
+            if len(piece) < 2:
+                return ""  # A single character has no pair; the literal scan handles it.
+            parts.append('{title_cjk body_cjk} : "' + cjk_bigrams(piece) + '"')
+        elif re.search(r"\w", piece):
+            parts.append('{title body} : "' + piece.replace('"', '""') + '"')
+    return "(" + " AND ".join(parts) + ")" if parts else ""
+
+
+def _all_terms(terms: list[str]) -> str:
+    wanted = [term for term in terms if re.search(r"\w", term)]
+    expressions = [_term(term) for term in wanted]
+    return " AND ".join(expressions) if expressions and all(expressions) else ""
+
+
+def _content_words(query: str) -> list[str]:
+    words = []
+    for piece in re.findall(f"[{_CJK}]+|[^\\W{_CJK}]+", query):
+        if _CJK_RUN.fullmatch(piece):
+            import jieba
+            words.extend(word for word in jieba.cut(piece) if len(word) > 1)
+        elif len(piece) > 1:
+            words.append(piece)
+    return [word for word in dict.fromkeys(words) if word.lower() not in _STOP_WORDS][:20]
 
 
 class LocalSearch:
@@ -36,22 +80,31 @@ class LocalSearch:
         self.store = store
 
     def _refresh(self, db) -> dict:
-        db.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS search_local_fts USING fts5(
-            record_key UNINDEXED, content_hash UNINDEXED, fields_json UNINDEXED,
-            title, body, tokenize='unicode61')""")
-        # Hold one transaction so concurrent refreshes cannot duplicate documents.
-        db.execute("BEGIN IMMEDIATE")
+        """Bring the index up to date in short write transactions.
+
+        ``search_local_docs`` maps each record to its row, because looking a record up
+        inside the full-text table scans all of it. Old databases rebuild once.
+        """
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name='search_local_docs'").fetchone() is None:
+            db.execute("BEGIN IMMEDIATE")
+            db.execute("DROP TABLE IF EXISTS search_local_fts")
+            db.execute("""CREATE VIRTUAL TABLE search_local_fts USING fts5(
+                record_key UNINDEXED, content_hash UNINDEXED, fields_json UNINDEXED,
+                title, body, title_cjk, body_cjk, tokenize='unicode61')""")
+            db.execute("""CREATE TABLE IF NOT EXISTS search_local_docs(
+                record_key TEXT PRIMARY KEY, content_hash TEXT NOT NULL, doc_id INTEGER NOT NULL)""")
+            db.commit()
         existing = {row["record_key"]: row["content_hash"] for row in db.execute(
-            "SELECT record_key,content_hash FROM search_local_fts")}
+            "SELECT record_key,content_hash FROM search_local_docs")}
         rows = db.execute(f"""SELECT * FROM (
             SELECT v.record_key,v.content_hash,v.payload_json,
                 ROW_NUMBER() OVER (PARTITION BY v.record_key
                     ORDER BY v.last_seen DESC,v.rowid DESC) AS position
             FROM record_versions v JOIN records r ON r.key=v.record_key
             WHERE {SOURCE_FILTER_SQL}
-        ) WHERE position=1""", SOURCE_FILTER_ARGS)
-        indexed = changed = 0
-        keep = set()
+        ) WHERE position=1""", SOURCE_FILTER_ARGS).fetchall()
+        indexed = changed = size = 0
+        keep, batch = set(), []
         for row in rows:
             payload = json.loads(row["payload_json"])
             # A newer captured challenge must remove any older indexed version,
@@ -67,16 +120,43 @@ class LocalSearch:
             indexed += 1
             if existing.get(key) == digest:
                 continue
-            db.execute("DELETE FROM search_local_fts WHERE record_key=?", (key,))
-            db.execute("INSERT INTO search_local_fts VALUES(?,?,?,?,?)", (
-                key, digest, canonical_json(fields), fields.get("title", ""),
-                "\n".join(value for name, value in fields.items() if name != "title")))
+            title = fields.get("title", "")
+            body = "\n".join(value for name, value in fields.items() if name != "title")
+            batch.append((key, digest, canonical_json(fields), title, body, cjk_bigrams(title), cjk_bigrams(body)))
+            size += len(body)
             changed += 1
-        for key in existing.keys() - keep:
-            db.execute("DELETE FROM search_local_fts WHERE record_key=?", (key,))
-            changed += 1
+            if len(batch) >= 200 or size >= 2_000_000:
+                self._write(db, batch)
+                batch, size = [], 0
+        self._write(db, batch)
+        stale = existing.keys() - keep
+        if stale:
+            db.execute("BEGIN IMMEDIATE")
+            for key in stale:
+                self._remove(db, key)
+            db.commit()
+            changed += len(stale)
         return {"indexed_records": indexed, "updated_records": changed,
                 "version_policy": "latest_observed", "fields": list(TEXT_FIELDS)}
+
+    @staticmethod
+    def _remove(db, key) -> None:
+        row = db.execute("SELECT doc_id FROM search_local_docs WHERE record_key=?", (key,)).fetchone()
+        if row is not None:
+            db.execute("DELETE FROM search_local_fts WHERE rowid=?", (row[0],))
+            db.execute("DELETE FROM search_local_docs WHERE record_key=?", (key,))
+
+    @classmethod
+    def _write(cls, db, batch) -> None:
+        if not batch:
+            return
+        # The lookup happens under the write lock, so concurrent refreshes cannot duplicate a record.
+        db.execute("BEGIN IMMEDIATE")
+        for values in batch:
+            cls._remove(db, values[0])
+            cursor = db.execute("INSERT INTO search_local_fts VALUES(?,?,?,?,?,?,?)", values)
+            db.execute("INSERT INTO search_local_docs VALUES(?,?,?)", (values[0], values[1], cursor.lastrowid))
+        db.commit()
 
     @staticmethod
     def _evidence(db, row, terms: list[str], method: str) -> dict:
@@ -115,16 +195,11 @@ class LocalSearch:
     def search(self, query: str, limit: int = 10) -> dict:
         query, limit = _parameters(query, limit)
         terms = query.split()
-        # Treat the entire user query as literal terms, never as FTS operators.
-        fts_query = " AND ".join('"' + term.replace('"', '""') + '"' for term in terms)
         with self.store.connection() as db:
             index = self._refresh(db)
-            rows = list(db.execute("""SELECT * FROM search_local_fts
-                WHERE search_local_fts MATCH ? ORDER BY bm25(search_local_fts),record_key LIMIT ?""",
-                (fts_query, limit))) if re.search(r"\w", query) else []
-            matches = [(row, "fts5") for row in rows]
-            # unicode61 does not split continuous Chinese into words. Literal
-            # matching also covers short Chinese queries, without LIKE wildcards.
+            rows = self._ranked(db, _all_terms(terms), limit)
+            matches = [(row, "fts5", terms) for row in rows]
+            # A literal scan also covers single characters and word fragments, without LIKE wildcards.
             if len(matches) < limit:
                 predicates = " AND ".join(
                     "instr(lower(title || char(10) || body),lower(?)) > 0" for _ in terms)
@@ -136,11 +211,33 @@ class LocalSearch:
                 params.append(limit - len(matches))
                 fallback = db.execute("SELECT * FROM search_local_fts WHERE " + predicates
                     + exclusions + " ORDER BY record_key LIMIT ?", params)
-                matches.extend((row, "literal_substring") for row in fallback)
-            evidence = [self._evidence(db, row, terms, method) for row, method in matches]
-        return {"query": query, "mode": "local_corpus_search", "network_used": False,
-                "model_used": False, "index": index, "results": evidence,
-                "returned": len(evidence), "limit": limit}
+                matches.extend((row, "literal_substring", terms) for row in fallback)
+            if not matches:
+                # A question rarely appears word for word: rank by the meaningful words it shares.
+                words = _content_words(query)
+                needed = -(-len(words) * 3 // 5)  # At least three in five.
+                for row in self._ranked(db, " OR ".join(filter(None, map(_term, words))), 50):
+                    text = (row["title"] + "\n" + row["body"]).lower()
+                    found = [word for word in words if word.lower() in text]
+                    if len(found) >= needed:
+                        matches.append((row, "partial_terms", found))
+                    if len(matches) == limit:
+                        break
+            evidence = [self._evidence(db, row, found, method) for row, method, found in matches]
+        result = {"query": query, "mode": "local_corpus_search", "network_used": False,
+                  "model_used": False, "index": index, "results": evidence,
+                  "returned": len(evidence), "limit": limit}
+        if not evidence:
+            result["hint"] = "No saved record shares enough words with this query; try fewer or different keywords"
+        return result
+
+    @staticmethod
+    def _ranked(db, expression: str, limit: int) -> list:
+        if not expression:
+            return []
+        # A match in the title counts five times as much as one in the body.
+        return list(db.execute("""SELECT * FROM search_local_fts WHERE search_local_fts MATCH ?
+            ORDER BY bm25(search_local_fts,0,0,0,5,1,5,1),record_key LIMIT ?""", (expression, limit)))
 
 
 def extractive_answer(search: dict) -> dict:

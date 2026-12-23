@@ -17,6 +17,7 @@ from bs4 import BeautifulSoup
 from ..core.browser_providers import browser_error_types
 BrowserError = browser_error_types()
 
+from ..core.errors import describe
 from ..core.jobs import BudgetExceeded, JobContext, JobControl
 from ..core.records import Record
 from ..core.sessions import budget_for, controlled, open_browser, open_http
@@ -25,14 +26,14 @@ from .cache_fingerprint import compute_head_fingerprint
 from .cache_validator import CacheValidator, CacheValidationResult
 from .deep_crawling.support import head_fetcher
 from .article_pagination import article_next_links
-from .document import (extract_document, extraction_coverage, missing_required_fields,
+from .document import (extract_document, extract_text_document, extraction_coverage, missing_required_fields,
                        normalize_url, required_field_names)
 from .frontier import Frontier
 from .dispatch import DispatchPolicy, DispatchMemoryPressure
 from .streaming import results_in_order
-from .inputs import local_path, process_pdf, read_local
+from .inputs import allowed_local, local_path, process_pdf, read_local
 from .hooks import BrowserHooks, HookError, ScriptTimeout, execute_scripts, wait_for_javascript
-from .http_encoding import decode_http_text
+from .http_encoding import decode_http_text, is_plain_text
 from .block_detection import assess_blocking
 
 
@@ -241,7 +242,9 @@ class WebSession:
                 if redirected is None:raise ValueError('Redirect target unavailable')
                 normalize_url(str(redirected.url))
                 if (request.url.scheme,request.url.host,request.url.port)!=(redirected.url.scheme,redirected.url.host,redirected.url.port):
-                    for name in ('authorization','proxy-authorization','x-api-key'):
+                    # Headers the task supplied were meant for the first site only.
+                    supplied={str(name).lower() for name in self.params.get('headers',{})}-{'user-agent','accept','accept-language'}
+                    for name in supplied|{'authorization','proxy-authorization','x-api-key'}:
                         redirected.headers.pop(name,None)
                 return redirected
             if not self.params.get('detect_blocking'):
@@ -598,7 +601,15 @@ class WebSession:
             path = self.ctx.paths.run(self.ctx.job_id) / (hashlib.sha256(url.encode()).hexdigest()[:24] + ".input.pdf")
             await asyncio.to_thread(path.write_bytes, data)
         images = self.ctx.paths.run(self.ctx.job_id) / (hashlib.sha256(url.encode()).hexdigest()[:24] + ".images")
-        document, metadata = await controlled(self.ctx, asyncio.to_thread(process_pdf, path, self.params, images))
+        def parse():
+            try:
+                return process_pdf(path, self.params, images)
+            except (OSError, MemoryError):
+                raise
+            except Exception as error:
+                # pypdf raises many types on damaged files. One bad file is a failed page, not a failed task.
+                raise ValueError("The PDF is damaged, encrypted or too complex to read") from error
+        document, metadata = await controlled(self.ctx, asyncio.to_thread(parse))
         self.details[url] = {**self.details.get(url, {}), "pdf_document": metadata,
                              "artifacts": {**self.details.get(url, {}).get("artifacts", {}), **metadata.get("image_artifacts", {})},
                              "source_bytes": len(data), "source_sha256": hashlib.sha256(data).hexdigest(),
@@ -613,6 +624,7 @@ class WebSession:
             raise ValueError("render must be auto, browser or http")
         raw = self.params.get("_raw_inputs", {}).get(url, self.params.get("raw_html"))
         if url.startswith("file:"):
+            allowed_local(local_path(url), self.ctx.paths.root / "state")
             data, path = await asyncio.to_thread(read_local, url, self.max_html_bytes)
             if data.startswith(b"%PDF"):
                 return await self.pdf_document(data, url, path), url, None, {}, "pdf"
@@ -663,7 +675,12 @@ class WebSession:
                 'coverage':{'complete':len(body)==len(data),'reason':None if len(body)==len(data) else 'original_response_byte_budget'},
                 'contains_headers':False,'private_job_artifact':True,'wire_bytes':False}
             original_artifacts['original_response']=str(target)
-        adequacy=await asyncio.to_thread(http_source_adequacy,document,final_url,self.params)
+        if is_plain_text(headers.get('content-type'),document):
+            adequacy={'usable_body':bool(document.strip()),'body_characters':len(document),'missing_requested':[],
+                'dynamic_script_observed':False,'sufficient':bool(document.strip()),'browser_needed':False,
+                'basis':'plain_text_response','semantic_completeness_verified':False}
+        else:
+            adequacy=await asyncio.to_thread(http_source_adequacy,document,final_url,self.params)
         actions={'steps':['http_fetch'],'stop_reason':'http_sufficient' if adequacy['sufficient'] else 'no_dynamic_fallback',
                  'http_adequacy':adequacy,'coverage':{'complete':adequacy['sufficient'],
                     'reason':None if adequacy['sufficient'] else 'requested_content_unavailable'}}
@@ -887,7 +904,10 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                 session.details[url]={'response_headers':headers,'source_bytes':len(data),
                     'source_sha256':hashlib.sha256(data).hexdigest(),'text_decoding':decoded.evidence(),
                     'http_tls_verification':params.get('verify_ssl',True),'http_error_response':True}
-            payload = await controlled(ctx, asyncio.to_thread(extract_document, document, final_url, params))
+            content_type = session.details.get(url, {}).get('response_headers', {}).get('content-type')
+            plain = mode == 'http' and is_plain_text(content_type, document)
+            payload = await controlled(ctx, asyncio.to_thread(
+                extract_text_document if plain else extract_document, document, final_url, params))
         payload.update({"requested_url": url, "final_url": final_url, "status_code": status,
                         "artifacts": artifacts, "render_mode": mode, "source_fetched_at": utc_now(),
                         "cache": {"status": cache_status}, **session.details.get(url, {})})
@@ -1141,14 +1161,14 @@ async def collect_web(ctx: JobContext) -> dict[str, Any]:
                     except DispatchMemoryPressure:
                         reason='memory_pressure'
                         break
-                    except (httpx.HTTPError, *BrowserError, ValueError, TimeoutError, LimitReached, OSError, ImportError) as error:
+                    except (httpx.HTTPError, *BrowserError, ValueError, TimeoutError, LimitReached, OSError, ImportError, RecursionError) as error:
                         reason=session.budget.reason or reason
                         if item in state["pending"]:
                             state["pending"].remove(item)
                         if url in state["visited"]:
                             state["visited"].remove(url)
                         state["failed"].append(item)
-                        errors.append({"url": url, "type": type(error).__name__})
+                        errors.append({"url": url, **describe(error)})
                     state['dispatch_state']=dispatch.checkpoint_state()
                     exhausted = not state["pending"] and not state["failed"] and not session.blocked_requests and reason is None and not adaptive_limits()
                     checkpoint = await ctx.commit_page("web", records, next_cursor=state, exhausted=exhausted,

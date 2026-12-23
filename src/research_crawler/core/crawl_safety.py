@@ -2,11 +2,15 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
+import socket
 import time
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import urlsplit
+
+from .errors import BlockedAddress
 
 
 class CrawlAccessPaused(RuntimeError):
@@ -91,7 +95,113 @@ def _admit(store, scopes, limits):
     return None
 
 
+SERVICE_PORTS = frozenset({8946, 8950})
+_PUBLIC_KINDS = frozenset({"research.answer", "web.search"})
+
+
+def _is_private(address):
+    value = ipaddress.ip_address(address.split("%", 1)[0])
+    value = getattr(value, "ipv4_mapped", None) or value
+    return not value.is_global or value.is_multicast
+
+
+def _addresses(host):
+    try:
+        return [str(ipaddress.ip_address(host.strip("[]")))]
+    except ValueError:
+        pass
+    if host == "localhost" or host.endswith(".localhost"):
+        return ["127.0.0.1"]
+    try:
+        # inet_aton also accepts the short, decimal and octal spellings that browsers accept.
+        return [socket.inet_ntoa(socket.inet_aton(host))]
+    except (OSError, ValueError):
+        return None
+
+
+_FAKE_IP = ipaddress.ip_network("198.18.0.0/15")
+
+
+def _resolved(host):
+    try:
+        found = sorted({item[4][0] for item in socket.getaddrinfo(host, None, type=socket.SOCK_STREAM)})
+    except (OSError, UnicodeError):
+        return []  # The request itself reports the lookup failure.
+    # Clash, mihomo and sing-box answer every public name from this range in fake-ip
+    # mode and look the name up at the proxy, so the answer says nothing about the target.
+    if any(ipaddress.ip_address(value.split("%", 1)[0]) in _FAKE_IP for value in found if ":" not in value):
+        return []
+    return found
+
+
+def _service_ports(paths):
+    try:
+        return SERVICE_PORTS | {int((paths.root / "state" / "service-port").read_text(encoding="ascii"))}
+    except (OSError, ValueError):
+        return SERVICE_PORTS
+
+
+def _seed_urls(value):
+    """URLs the task named itself; media tasks may list objects with backup URLs."""
+    if isinstance(value, str):
+        return [value] if value.startswith(("http://", "https://")) else []
+    if isinstance(value, dict):
+        value = list(value.values())
+    return [url for item in value for url in _seed_urls(item)] if isinstance(value, list) else []
+
+
+async def _host_addresses(context, host):
+    known = getattr(context, "_host_addresses", None)
+    if known is None:
+        known = context._host_addresses = {}
+    if host not in known:
+        found = _addresses(host)
+        if found is None:
+            # A saved proxy does its own lookups; a local one would be wrong and would leak the name.
+            found = [] if context.params.get("proxy_id") or context.params.get("proxy_policy") else \
+                await asyncio.to_thread(_resolved, host)
+        known[host] = found
+    return known[host]
+
+
+async def guard_network_scope(context, url):
+    """Keep collection out of this program's own service and, by default, private networks.
+
+    A task whose own seed URLs are private may stay there (local documentation, a LAN
+    wiki). A public page, redirect, link or search result may not lead into a private
+    address. ``network_scope`` overrides this: "public" never allows private addresses,
+    "any" always does. The program's own local ports are never collected.
+    """
+    parsed = urlsplit(str(url))
+    if parsed.scheme not in {"http", "https", "ws", "wss"} or not parsed.hostname:
+        return
+    scope = context.params.get("network_scope", "seeded")
+    if scope not in {"seeded", "public", "any"}:
+        raise ValueError("network_scope must be seeded, public or any")
+    host = parsed.hostname.lower().rstrip(".")
+    addresses = await _host_addresses(context, host)
+    private = [value for value in addresses if _is_private(value)]
+    if not private:
+        return
+    port = parsed.port or (443 if parsed.scheme in {"https", "wss"} else 80)
+    if port in _service_ports(context.paths) and any(
+            ipaddress.ip_address(value).is_loopback or ipaddress.ip_address(value).is_unspecified for value in private):
+        raise BlockedAddress("The research service's own address cannot be collected")
+    if scope == "any":
+        return
+    if scope == "seeded":
+        seeds = _seed_urls(context.params.get("urls"))
+        if not seeds and getattr(context, "kind", "") not in _PUBLIC_KINDS:
+            return  # Not a URL task: platform, export and signing endpoints are fixed by the program.
+        for seed in seeds:
+            seed_host = urlsplit(seed).hostname
+            if seed_host and any(_is_private(value) for value in await _host_addresses(context, seed_host.lower().rstrip("."))):
+                return
+    raise BlockedAddress("A private or local network address was refused; set network_scope to any to allow it")
+
+
 async def before_crawl_request(context, url, *, platform="web"):
+    await guard_network_scope(context, url)
     scopes = access_scopes(url, platform)
     if not scopes:
         return

@@ -13,6 +13,7 @@ pytestmark = pytest.mark.r1_isolated
 HTML='''<html><style>*{box-sizing:border-box}html,body{margin:0;padding:0}section{height:600px}#last{height:350px}#fixed{position:fixed;left:0;top:0;width:20px;height:20px;background:black;visibility:visible!important}</style><body><div id="fixed"></div><section style="background:red"></section><section style="background:lime"></section><section style="background:blue"></section><section id="last" style="background:yellow"></section></body></html>'''
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 @pytest.mark.parametrize('dpr',[1,2])
 async def test_actual_pixels_last_overlap_dpr_and_exact_restoration(tmp_path,dpr):
@@ -38,6 +39,7 @@ async def test_actual_pixels_last_overlap_dpr_and_exact_restoration(tmp_path,dpr
       finally:await browser.close()
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_segment_and_pixel_caps_keep_actual_prefix(tmp_path):
     async with async_playwright() as pw:
@@ -54,6 +56,7 @@ async def test_segment_and_pixel_caps_keep_actual_prefix(tmp_path):
       finally:await browser.close()
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_cancellation_restores_scroll_and_retains_receipt(tmp_path):
     async with async_playwright() as pw:

@@ -56,7 +56,7 @@ def test_pdf_embedded_pixels_metadata_and_authenticated_artifact_download(tmp_pa
         assert downloaded.status_code == 200 and downloaded.content == output.read_bytes()
     # Preserve this small sample outside rotating pytest temp directories.
     evidence_dir = Path(__file__).resolve().parents[1] / "artifacts/web-s6-pdf"
-    evidence_dir.mkdir(exist_ok=True)
+    evidence_dir.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(path, evidence_dir / "illustrated-source.pdf")
     shutil.copyfile(output, evidence_dir / "extracted-page-1.png")
     evidence = {"scope": "actual generated PDF fixture; no external source", "page_count": metadata["metadata"]["pages"],

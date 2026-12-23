@@ -46,6 +46,7 @@ async def test_cancel_does_not_close_borrowed_page():
     external.close.assert_not_awaited()
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_cancel_stalled_page_and_abort_releases_real_browser_stack(tmp_path, monkeypatch):
     """Only the close protocol is stalled; real Chromium stays open until stack cleanup."""

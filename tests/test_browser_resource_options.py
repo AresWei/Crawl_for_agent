@@ -10,6 +10,7 @@ from research_crawler.web.runtime import WebSession
 from test_content_viewport import context
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_resource_modes_keep_shared_budget_and_source_memory_flags(tmp_path):
     paths = []

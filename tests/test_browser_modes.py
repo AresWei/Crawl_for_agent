@@ -32,6 +32,7 @@ def test_rejects_external_identity_and_mode_conflicts():
     assert not mode.blocks(SimpleNamespace(url='https://fixture.invalid/site.css',resource_type='stylesheet'))
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_modes_resource_body_javascript_and_cache_isolation(tmp_path):
     requests=[]

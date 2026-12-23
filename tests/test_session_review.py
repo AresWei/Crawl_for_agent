@@ -234,6 +234,7 @@ async def test_cancel_quiet_stream_body_closes_response_promptly(tmp_path):
     assert closed == [True] and clients[0].is_closed
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_browser_byte_budget_tracks_replacement_page_and_closes_resources(tmp_path):
     """Actual Chromium/local HTTP evidence; no external platform or credentials."""

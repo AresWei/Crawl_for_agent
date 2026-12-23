@@ -3,17 +3,19 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import signal
 
 from . import __version__
+from .core.errors import safe_message
 from .core.paths import AppPaths
-from .core.store import StateConflict, Store
+from .core.store import StateConflict, Store, reject_credential_headers
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="research-crawler", description="Unified local research runtime",
         epilog="Includes software developed by UncleCode as part of Crawl4AI (https://github.com/unclecode/crawl4ai). MediaCrawler source remains under NON-COMMERCIAL LEARNING LICENSE 1.1.")
     parser.add_argument("--version", action="version", version=__version__)
-    parser.add_argument("--home", help="Explicit application state root (F: on this workstation)")
+    parser.add_argument("--home", help="Folder that holds this program's state, runs and cache (default: RESEARCH_CRAWLER_HOME or the clone)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status", help="Show runtime capabilities, model health and recent job states")
     commands.add_parser("doctor", help="Read-only runtime, dependency, asset and attribution diagnosis")
@@ -58,6 +60,13 @@ def main() -> None:
         return
     paths.initialize()
     store = Store(paths.database)
+    if args.command in {"status", "job", "collect", "run", "resume"}:
+        # A task whose process was killed can be resumed without starting the service first.
+        store.recover_interrupted()
+
+        def stop(signum, frame):
+            raise KeyboardInterrupt
+        signal.signal(signal.SIGTERM, stop)
     if args.command=='browser-profile':
         from .core.browser_profiles import BrowserProfileStore,ProfileBusy
         profiles=BrowserProfileStore(paths)
@@ -101,7 +110,10 @@ def main() -> None:
     if args.command == "serve":
         import uvicorn
         from .service import create_app
-        uvicorn.run(create_app(paths.root), host="127.0.0.1", port=args.port, access_log=False)
+        app = create_app(paths.root)
+        # Collection refuses this port, so the page holding the local token never enters the library.
+        (paths.root / "state" / "service-port").write_text(str(args.port), encoding="ascii")
+        uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)
         return
     if args.command == "resume":
         from .service import build_runner
@@ -140,10 +152,15 @@ def main() -> None:
                 validate_params(params)
             except (ValueError, TypeError):
                 parser.error('Use target_name only; database credentials must not be job parameters')
-        job = store.create_job(kind, params)
+        try:
+            reject_credential_headers(params)
+            job = store.create_job(kind, params)
+        except ValueError as error:
+            parser.error(safe_message(error) or "Invalid task parameters")
         result = asyncio.run(runner.run(job["id"]))
         print(json.dumps({"job": result, "counts": store.counts(job["id"])}, ensure_ascii=False, indent=2))
-        if result["status"] not in {"complete", "partial"}:
+        nothing_saved = kind == "web.collect" and result["status"] == "partial" and not store.observations(job["id"], limit=1)
+        if result["status"] not in {"complete", "partial"} or nothing_saved:
             raise SystemExit(1)
         return
     if args.command == "status":
@@ -160,7 +177,11 @@ def main() -> None:
                                 "profiles": api_profiles, "explicit_selection_required": True},
                   "stage": "partial-source-migration"}
     else:
-        output = {"job": store.job(args.id), "counts": store.counts(args.id), "events": store.events(args.id)}
+        try:
+            job = store.job(args.id)
+        except KeyError:
+            parser.error("Task not found")
+        output = {"job": job, "counts": store.counts(args.id), "events": store.events(args.id)}
         if args.records:
             output["records"] = store.observations(args.id, limit=100)
     print(json.dumps(output, ensure_ascii=False, indent=2))

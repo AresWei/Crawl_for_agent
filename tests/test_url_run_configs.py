@@ -6,6 +6,7 @@ from test_web import runtime
 from research_crawler.web.url_configs import ParamsContext
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_per_url_scripts_share_browser_and_budget_but_keep_capture_options(tmp_path):
     _,store,runner=runtime(tmp_path)

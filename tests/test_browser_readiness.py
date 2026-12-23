@@ -9,6 +9,7 @@ from research_crawler.web.configs import normalize_params
 from test_content_viewport import context
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_readiness_timeout_visible_body_and_screenshot_delay(tmp_path):
     async with AsyncExitStack() as stack:

@@ -54,6 +54,22 @@ def is_text_content_type(value: str | None) -> bool:
             or mime.endswith('+json') or mime.endswith('+xml'))
 
 
+def is_plain_text(content_type: str | None, text: str) -> bool:
+    """Text a browser shows verbatim, which an HTML parser would cut at the first ``<``."""
+    mime = (content_type or '').split(';', 1)[0].strip().lower()
+    if not (mime in {'application/json', 'application/x-ndjson', 'application/ld+json', 'application/javascript',
+                     'application/x-javascript'} or mime.endswith('+json')
+            or mime.startswith('text/') and mime not in {'text/html', 'text/xml'}):
+        return False
+    # Some servers label whole HTML pages as text/plain.
+    return re.match(r'\s*(?:<!doctype\s+html|<html[\s>])', text[:1024], re.I) is None
+
+
+# The WHATWG Encoding Standard decodes these labels with their common supersets.
+_WEB_CODECS = {'gb2312': 'gb18030', 'gbk': 'gb18030', 'iso8859-1': 'cp1252', 'ascii': 'cp1252',
+               'big5': 'big5hkscs', 'euc_kr': 'cp949', 'shift_jis': 'cp932'}
+
+
 def _codec(label: str) -> str:
     if not isinstance(label, str) or not label.strip() or len(label) > 100:
         raise ValueError('Invalid text encoding')
@@ -61,7 +77,7 @@ def _codec(label: str) -> str:
         canonical = codecs.lookup(label.strip()).name
         # Empty bytes take a Python fast path which does not validate codec kind.
         b'x'.decode(canonical, errors='ignore')  # Reject non-text codecs such as base64_codec.
-        return canonical
+        return _WEB_CODECS.get(canonical, canonical)
     except (LookupError, ValueError, TypeError) as error:
         raise ValueError('Unknown or unsupported text encoding') from error
 
@@ -181,6 +197,10 @@ def decode_http_text(data: bytes, headers: Mapping[str, str] | None = None, *,
         text = data.decode(chosen, errors='strict')
         replacements = 0
     except UnicodeDecodeError:
+        if chosen == 'cp1252':
+            # Five byte values are unassigned; browsers keep them as control characters.
+            return DecodedText(''.join(bytes([value]).decode('cp1252', errors='ignore') or chr(value) for value in data),
+                               chosen, source, content_type, len(data), 0, tuple(warnings), detection)
         text = data.decode(chosen, errors='replace')
         replacements = text.count('\ufffd')
         warnings.append('decoding_replacements')

@@ -17,6 +17,7 @@ from research_crawler.web.c4a import C4ACompiler, compile, compile_file, validat
 from research_crawler.web.c4a.runtime import execute_c4a
 
 
+@pytest.mark.upstream_source
 def test_c4a_source_hashes():
     root = Path(__file__).resolve().parents[1]
     manifest = json.loads((root / 'src/research_crawler/web/c4a/source-manifest.json').read_text())
@@ -84,6 +85,7 @@ onclick="document.querySelector('#result').textContent=document.querySelector('#
         yield f'http://127.0.0.1:{server.server_port}'
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_c4a_actual_shared_chromium_commands_and_navigation(tmp_path, c4a_site):
     paths, store, _ = runtime(tmp_path)
@@ -112,6 +114,7 @@ EVAL `document.title = 'After reload'`'''
         assert 'script' not in result and 'jsCode' not in result
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_c4a_wait_timeout_eval_error_and_cancel(tmp_path):
     paths, store, _ = runtime(tmp_path)
@@ -137,6 +140,7 @@ async def test_c4a_wait_timeout_eval_error_and_cancel(tmp_path):
         assert page.is_closed() and time.monotonic() - started < 3
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_c4a_collect_records_and_cache_bypass(tmp_path, c4a_site):
     _, store, runner = runtime(tmp_path)
@@ -160,6 +164,7 @@ async def test_c4a_collect_records_and_cache_bypass(tmp_path, c4a_site):
     ('EVAL `throw new Error("secret")`', {}, 'execution_error'),
     ('WAIT 10', {'c4a_timeout_seconds': .2}, 'timeout'),
 ])
+@pytest.mark.browser
 async def test_c4a_collect_partial_evidence(tmp_path, c4a_site, script, extra, status):
     _, store, runner = runtime(tmp_path)
     job = store.create_job('web.collect', {'urls': [c4a_site], 'max_depth': 0, 'c4a_script': script, **extra})

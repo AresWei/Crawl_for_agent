@@ -53,6 +53,7 @@ def environment(tmp_path):
     return paths, store, JobRunner(store, paths)
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_real_jobs_reject_profiles_and_owned_storage_isolates_closes_and_expires(tmp_path, local_site):
     paths, jobs, runner = environment(tmp_path)
@@ -189,6 +190,7 @@ async def test_profile_rejects_identity_and_launch_overrides(tmp_path):
     assert not (paths.root / "state/browser-profiles/alpha").exists()
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_owned_download_hash_budget_and_cancel_cleanup(tmp_path, local_site):
     paths, jobs, runner = environment(tmp_path)
@@ -218,6 +220,7 @@ async def test_owned_download_hash_budget_and_cancel_cleanup(tmp_path, local_sit
         pass
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_web_runtime_session_ttl_expires_js_only_page(tmp_path, local_site):
     from research_crawler.web.runtime import WebSession

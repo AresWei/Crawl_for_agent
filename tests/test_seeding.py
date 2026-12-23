@@ -211,6 +211,7 @@ def test_parser_rejects_entities_html_and_compression_expansion():
         parse_sitemap(gzip.compress(b"x" * 1000), "https://site.test/s.xml.gz", 50)
 
 
+@pytest.mark.upstream_source
 def test_frozen_source_manifest_and_license_are_retained():
     directory = Path(discovery.__file__).parent
     manifest = json.loads((directory / "source-manifest.json").read_text(encoding="utf8"))

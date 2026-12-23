@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from test_web import runtime
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_captured_browser_source_survives_late_network_accounting_limit(tmp_path,monkeypatch):
     from research_crawler.core.browser_providers import NonCdpBudgetBridge

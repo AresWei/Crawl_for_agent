@@ -189,6 +189,7 @@ async def test_real_foreground_service_http_algorithms_and_shutdown(tmp_path):
             alive = []
         receipt['children_reaped'] = not alive
         receipt['surviving_children'] = [p.pid for p in alive]
+        (root / 'artifacts').mkdir(exist_ok=True)
         (root / 'artifacts/signing-service-live-v2.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
         if process.stderr: process.stderr.close()
         assert not alive, receipt['surviving_children']

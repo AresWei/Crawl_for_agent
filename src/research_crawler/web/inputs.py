@@ -14,7 +14,18 @@ def local_path(url):
     value = unquote(parsed.path)
     if os.name == "nt" and len(value) > 2 and value[0] == "/" and value[2] == ":":
         value = value[1:]
+    if value.startswith(("//", "\\\\")):
+        # On Windows such a path is a network share, and opening it sends the user's login.
+        raise ValueError("Network share paths are not supported")
     return Path(value).resolve(strict=True)
+
+
+def allowed_local(path, state_root):
+    """An explicit local input may be any user file except this program's own private state."""
+    resolved = Path(path).resolve()
+    if resolved.is_relative_to(Path(state_root).resolve()):
+        raise ValueError("The program's own state directory cannot be collected")
+    return resolved
 
 
 def read_local(url, maximum):

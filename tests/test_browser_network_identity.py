@@ -63,6 +63,7 @@ def register_proxies(paths, routes):
         registry.save(alias, address)
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_shared_job_browser_cache_keeps_proxy_routes_and_ua(tmp_path, local_proxies):
     paths, store, runner = runtime(tmp_path)
@@ -94,6 +95,7 @@ async def test_shared_job_browser_cache_keeps_proxy_routes_and_ua(tmp_path, loca
     assert all(not session.browser.is_connected() for session in sessions)
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_web_collect_round_robin_routes_with_per_url_ua(tmp_path, local_proxies):
     paths, store, runner = runtime(tmp_path)

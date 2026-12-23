@@ -9,6 +9,7 @@ from playwright.async_api import async_playwright
 from research_crawler.core.cdp import SelectedCDPContext
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_cancel_after_native_target_creation_before_response_keeps_no_orphan(tmp_path):
     async with async_playwright() as pw:

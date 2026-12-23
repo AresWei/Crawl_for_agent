@@ -5,6 +5,7 @@ import pytest
 from test_web import runtime
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_stitch_limit_keeps_full_source_and_partial_pixel_receipt(tmp_path):
     _,store,runner=runtime(tmp_path)
@@ -20,6 +21,7 @@ async def test_stitch_limit_keeps_full_source_and_partial_pixel_receipt(tmp_path
     assert record['coverage']['complete'] is False
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_cancelled_stitch_receipt_exposes_only_current_saved_image(tmp_path,monkeypatch):
     import research_crawler.web.screenshots as module

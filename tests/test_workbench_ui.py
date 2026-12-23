@@ -6,6 +6,7 @@ import pytest
 from playwright.async_api import async_playwright
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_workbench_selection_polling_pages_and_bound_files():
     source = (Path(__file__).resolve().parents[1] / 'src/research_crawler/ui/app.js').read_text(encoding='utf-8-sig')
@@ -60,6 +61,7 @@ async def test_workbench_selection_polling_pages_and_bound_files():
             await browser.close()
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_workbench_displays_xhs_reply_and_media_gaps():
     source = (Path(__file__).resolve().parents[1] / 'src/research_crawler/ui/app.js').read_text(encoding='utf-8-sig')
@@ -153,6 +155,7 @@ async def _evidence_page():
             await browser.close()
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_workbench_locates_captured_citation_with_keyboard_and_inert_unicode():
     async with _evidence_page() as page:
@@ -194,6 +197,7 @@ async def test_workbench_locates_captured_citation_with_keyboard_and_inert_unico
         assert await page.evaluate("calls.at(-1)[0].endsWith('records_revision=18')")
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_workbench_evidence_errors_and_unreviewed_citations_fail_closed():
     async with _evidence_page() as page:
@@ -224,6 +228,7 @@ async def test_workbench_evidence_errors_and_unreviewed_citations_fail_closed():
         assert await page.locator('details a').count() == 3
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_workbench_ignores_late_citation_when_revision_job_or_owner_changes():
     async with _evidence_page() as page:

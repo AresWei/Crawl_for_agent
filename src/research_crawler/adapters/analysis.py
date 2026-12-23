@@ -13,6 +13,7 @@ from ..core.store import validate_answer_params
 import httpx
 from ..search import LocalSearch
 from ..intelligence.text_client import text_client
+from ..intelligence.answer_review import strip_fence
 
 CAPABILITIES = {"implemented": ["codex_account_cited_answer", "api_profile_cited_answer"],
                 "providers": ["codex_chatgpt", "openai", "anthropic", "xai"], "default_backend": "codex",
@@ -73,7 +74,7 @@ async def answer_model(context, *, model_factory=None):
                     'schema':{'type':'object','properties':{'queries':{'type':'array','maxItems':3,'items':{'type':'string'}}},
                               'required':['queries'],'additionalProperties':False}}}))
             model_used = True
-            parsed = json.loads(planned.text)
+            parsed = json.loads(strip_fence(planned.text))
             alternatives = parsed.get("queries", [])
             if not isinstance(alternatives, list):
                 raise ValueError("Invalid local search query plan")

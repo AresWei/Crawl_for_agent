@@ -164,6 +164,7 @@ async def test_network_stops_after_revocation_and_protects_main(tmp_path):
     assert requests == ["/fixture"]
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_browser_limit_stops_later_http_without_loading_it(tmp_path):
     requests = []

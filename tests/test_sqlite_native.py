@@ -55,6 +55,7 @@ def make_job(store, source, **params):
     return store.create_job("export.records", {"source_job_id": source, "formats": ["sqlite_native"], **params})["id"]
 
 
+@pytest.mark.upstream_source
 @pytest.mark.asyncio
 async def test_original_schema_all_tables_fields_and_exact_envelopes(tmp_path):
     paths, store, runner, source = environment(tmp_path)

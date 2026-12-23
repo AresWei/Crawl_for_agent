@@ -8,6 +8,7 @@ from playwright.async_api import async_playwright
 from test_web import runtime
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_three_records_one_missing_required_field(tmp_path):
     _, store, runner = runtime(tmp_path)

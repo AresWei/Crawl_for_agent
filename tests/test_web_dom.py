@@ -69,6 +69,7 @@ async def owned_page(tmp_path, stack):
     return session, ctx
 
 
+@pytest.mark.upstream_source
 def test_dom_assets_match_retained_source_and_migration_manifest():
     manifest = json.loads((ASSETS / "source-manifest.json").read_text(encoding="utf-8"))
     root = ASSETS.parents[3]
@@ -79,6 +80,7 @@ def test_dom_assets_match_retained_source_and_migration_manifest():
         assert hashlib.sha256((upstream / entry["source"]).read_bytes()).hexdigest() == entry["source_sha256"]
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_chromium_iframe_open_shadow_slots_overlay_and_virtual_aggregation(tmp_path, dom_site):
     async with AsyncExitStack() as stack:
@@ -109,6 +111,7 @@ async def test_actual_chromium_iframe_open_shadow_slots_overlay_and_virtual_aggr
         assert not page.is_closed() and session.browser.is_connected()
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_dom_limits_do_not_fabricate_complete_html(tmp_path, dom_site):
     async with AsyncExitStack() as stack:
@@ -125,6 +128,7 @@ async def test_dom_limits_do_not_fabricate_complete_html(tmp_path, dom_site):
         assert timed["coverage"]["complete"] is False
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_unicode_only_virtual_items_remain_distinct_and_item_cap_is_partial(tmp_path, dom_site):
     async with AsyncExitStack() as stack:
@@ -143,6 +147,7 @@ async def test_unicode_only_virtual_items_remain_distinct_and_item_cap_is_partia
         assert 'data-research-virtual-aggregate="true"' not in limited["html"]
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_virtual_scroll_wait_is_cancellable_without_taking_page_ownership(tmp_path, dom_site):
     async with AsyncExitStack() as stack:
@@ -162,6 +167,7 @@ async def test_virtual_scroll_wait_is_cancellable_without_taking_page_ownership(
             await asyncio.wait_for(task, timeout=1)
         assert not session.page.is_closed() and session.browser.is_connected()
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_dom_transform_coverage_survives_shared_job(tmp_path,dom_site):
     from research_crawler.core.jobs import JobRunner

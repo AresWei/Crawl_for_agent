@@ -36,7 +36,7 @@ async def test_chinese_query_exact_excerpt_and_source_dates(tmp_path):
     result = await runner.run(job["id"])
     assert result["status"] == "complete"
     hit = result["summary"]["results"][0]
-    assert hit["retrieval_method"] == "literal_substring"
+    assert hit["retrieval_method"] == "fts5"
     assert hit["reference"] == f"record:{source.key}@{source.content_hash}"
     assert hit["source_date"] == "2025-01-02" and hit["observed_at"] == "2026-11-06T10:00:00Z"
     assert hit["coverage"] == {"scope": "excerpt_only"}

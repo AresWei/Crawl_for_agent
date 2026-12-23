@@ -14,6 +14,7 @@ import httpx
 
 from .accounts import AccountStore, ProxyStore
 from .crawl_safety import CrawlAccessPaused, before_crawl_request, pause_for_access, response_restriction
+from .errors import BlockedAddress
 from .jobs import BudgetExceeded, JobContext, JobControl
 from .browser_providers import (validate_provider_options, provider_runtime,
     PlaywrightAdapter, PatchrightAdapter, NonCdpBudgetBridge)
@@ -433,7 +434,7 @@ async def open_browser(context: JobContext, *, platform="web", account=None, hea
                 async def charge_redirect(request):
                     try:
                         await budget.before_browser_request(request, platform=platform, binding=identity["binding"])
-                    except (BudgetExceeded, JobControl, CrawlAccessPaused, CollectionIdentityDenied) as error:
+                    except (BlockedAddress, BudgetExceeded, JobControl, CrawlAccessPaused, CollectionIdentityDenied) as error:
                         if isinstance(error, CollectionIdentityDenied):
                             budget.context._collection_identity_denial = error
                         if not page.is_closed():
@@ -539,7 +540,7 @@ async def open_browser(context: JobContext, *, platform="web", account=None, hea
                 return
             try:
                 await budget.before_browser_request(route.request, platform=platform, binding=identity["binding"])
-            except (BudgetExceeded, JobControl, CrawlAccessPaused, CollectionIdentityDenied) as error:
+            except (BlockedAddress, BudgetExceeded, JobControl, CrawlAccessPaused, CollectionIdentityDenied) as error:
                 if isinstance(error, CollectionIdentityDenied):
                     budget.context._collection_identity_denial = error
                 await route.abort()

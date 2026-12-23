@@ -23,6 +23,7 @@ def test_source_flags_are_explicit_and_magic_preserves_explicit_identity():
         behavior_options({'override_navigator': True, 'cdp_url': 'http://localhost:9222'})
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_actual_navigator_and_source_interaction_on_ordinary_page(tmp_path):
     async with AsyncExitStack() as stack:
@@ -56,6 +57,7 @@ events:window.events})''')
         assert plain.context is not web.context
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_magic_collect_checkpoints_actual_user_agent(tmp_path):
     async with AsyncExitStack() as stack:

@@ -2,6 +2,7 @@ import pytest
 from test_web import runtime
 
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_nested_configs_drive_real_browser_viewport_scripts_and_wait(tmp_path):
     _,store,runner=runtime(tmp_path)

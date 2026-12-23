@@ -9,6 +9,7 @@ from research_crawler.core.jobs import JobRunner
 from research_crawler.core.sessions import open_browser
 from research_crawler.adapters.web import register
 
+@pytest.mark.browser
 @pytest.mark.asyncio
 async def test_external_cdp_is_rejected_and_caller_browser_survives(tmp_path):
     paths=AppPaths.discover(tmp_path)

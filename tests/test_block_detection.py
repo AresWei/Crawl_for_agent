@@ -13,6 +13,7 @@ ARTICLE = "<!doctype html><html><body><article><h1>Research source</h1><p>" + (
 ) + "</p></article></body></html>"
 
 
+@pytest.mark.upstream_source
 def test_upstream_algorithm_ast_retained():
     upstream = ROOT / "upstream/crawl4ai/crawl4ai-838869bdda93f25e6d50b3f50ae9577d9b19a586/crawl4ai/antibot_detector.py"
     integrated = ROOT / "src/research_crawler/web/antibot_detector.py"
